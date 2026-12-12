@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AFshow | لوحة التحكم</title>
+<style>
+  :root{
+    --purple:#8546A1; --pink:#D13F9A; --ink:#4B286B; --pale:#F7F1F8;
+    --green:#2E7D32; --red:#C62828; --amber:#B26A00;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",Tahoma,system-ui,sans-serif;background:var(--pale);color:var(--ink)}
+  .hidden{display:none !important}
+  .screen{min-height:100vh}
+  #login{display:flex;align-items:center;justify-content:center;padding:24px}
+  .card{background:#fff;border-radius:18px;padding:26px;box-shadow:0 10px 30px rgba(75,40,107,.08)}
+  #login .card{width:100%;max-width:380px}
+  .logo{font-size:30px;font-weight:800;color:var(--purple);text-align:center;letter-spacing:-.5px}
+  .logo span{color:var(--pink)}
+  .muted{color:#8b8b8b;font-size:13px;text-align:center;margin:6px 0 20px}
+  label{display:block;font-size:13px;margin:14px 0 6px;font-weight:600}
+  input{width:100%;padding:12px 14px;border:1px solid #e3d9e9;border-radius:12px;font-size:15px;font-family:inherit;background:#fff;color:var(--ink)}
+  input:focus{outline:2px solid rgba(133,70,161,.25);border-color:var(--purple)}
+  button{font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;border:0;border-radius:12px;padding:12px 18px;color:#fff;background:linear-gradient(90deg,var(--purple),var(--pink))}
+  button:disabled{opacity:.6;cursor:not-allowed}
+  button.ghost{background:#fff;color:var(--purple);border:1px solid #e3d9e9}
+  button.ok{background:var(--green)}
+  button.bad{background:var(--red)}
+  button.sm{padding:8px 14px;font-size:13px;border-radius:10px}
+  .full{width:100%;margin-top:20px}
+  .err{color:var(--red);font-size:13px;margin-top:12px;text-align:center;min-height:18px}
+  header{background:#fff;padding:14px 20px;display:flex;align-items:center;gap:14px;border-bottom:1px solid #eee5f2;position:sticky;top:0;z-index:5}
+  header .logo{font-size:22px;text-align:right}
+  header .who{margin-inline-start:auto;font-size:13px;color:#8b8b8b}
+  main{padding:20px;max-width:1200px;margin:0 auto}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+  .tab{background:#fff;color:var(--ink);border:1px solid #eee5f2;border-radius:12px;padding:10px 16px;font-size:14px;font-weight:700;cursor:pointer}
+  .tab.active{background:var(--purple);color:#fff;border-color:var(--purple)}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+  .stat{background:#fff;border-radius:16px;padding:16px}
+  .stat b{display:block;font-size:26px;color:var(--purple)}
+  .stat small{color:#8b8b8b;font-size:12px}
+  .panel{background:#fff;border-radius:16px;padding:6px;overflow:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:10px 9px;text-align:right;white-space:nowrap}
+  th{color:#8b8b8b;font-weight:700;font-size:12px;border-bottom:1px solid #f0eaf4}
+  tbody tr{border-bottom:1px solid #f7f2fa}
+  tbody tr:last-child{border-bottom:0}
+  .pill{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700}
+  .pill.pending{background:rgba(178,106,0,.12);color:var(--amber)}
+  .pill.approved,.pill.accepted,.pill.completed{background:rgba(46,125,50,.12);color:var(--green)}
+  .pill.rejected,.pill.cancelled{background:rgba(198,40,40,.12);color:var(--red)}
+  .pill.other{background:#f0eaf4;color:#8b8b8b}
+  .actions{display:flex;gap:8px}
+  .empty{padding:34px;text-align:center;color:#8b8b8b;font-size:14px}
+  .toolbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+  .toolbar h2{font-size:17px;margin:0}
+  .toolbar button{margin-inline-start:auto}
+  .filters{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{background:#fff;color:var(--ink);border:1px solid #eee5f2;border-radius:20px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer}
+  .chip.active{background:var(--purple);color:#fff;border-color:var(--purple)}
+  .toast{position:fixed;bottom:22px;inset-inline-start:22px;background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-size:14px;opacity:0;transition:.25s;z-index:20}
+  .toast.show{opacity:1}
+  .toast.bad{background:var(--red)}
+  /* ===== نافذة التفاصيل ===== */
+  .overlay{position:fixed;inset:0;background:rgba(75,40,107,.45);display:flex;align-items:flex-start;justify-content:center;padding:24px;overflow:auto;z-index:30}
+  .modal{background:#fff;border-radius:18px;width:100%;max-width:920px;overflow:hidden;box-shadow:0 20px 60px rgba(75,40,107,.25)}
+  .modal-head{display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid #f0eaf4;position:sticky;top:0;background:#fff;z-index:2}
+  .modal-head h3{margin:0;font-size:17px}
+  .modal-head button{margin-inline-start:auto}
+  .modal-body{padding:18px 20px;max-height:66vh;overflow:auto}
+  .modal-foot{padding:14px 20px;border-top:1px solid #f0eaf4;display:flex;gap:10px;justify-content:flex-end;background:#fff}
+  .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 18px;margin-bottom:18px}
+  .kv div{font-size:13px}
+  .kv span{display:block;color:#8b8b8b;font-size:11px;margin-bottom:2px}
+  .sec{font-size:14px;font-weight:700;margin:18px 0 10px}
+  .docs{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+  .doc{border:1px solid #f0eaf4;border-radius:12px;overflow:hidden;background:#faf7fc}
+  .doc .thumb{display:block;width:100%;height:130px;object-fit:cover;background:#eee;cursor:zoom-in}
+  .doc .ph{display:flex;align-items:center;justify-content:center;height:130px;font-size:34px;background:#f0eaf4}
+  .doc .cap{padding:8px 10px}
+  .doc .cap b{display:block;font-size:12px;margin-bottom:2px}
+  .doc .cap small{color:#8b8b8b;font-size:11px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .doc .cap a{font-size:11px;color:var(--purple);font-weight:700;text-decoration:none}
+  .svc{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #f7f2fa;font-size:13px}
+  .svc:last-child{border-bottom:0}
+  .svc b{font-weight:600}
+  .note{font-size:12px;color:#8b8b8b;margin-top:10px}
+</style>
+</head>
+<body>
+
+<section id="login" class="screen">
+  <div class="card">
+    <div class="logo">AF<span>show</span></div>
+    <p class="muted">لوحة تحكم مدير التطبيق</p>
+    <label for="phone">رقم الهاتف</label>
+    <input id="phone" inputmode="tel" autocomplete="username" placeholder="01000000000">
+    <label for="password">كلمة المرور</label>
+    <input id="password" type="password" autocomplete="current-password" placeholder="********">
+    <button class="full" id="loginBtn">تسجيل الدخول</button>
+    <div class="err" id="loginErr"></div>
+  </div>
+</section>
+
+<section id="app" class="screen hidden">
+  <header>
+    <div class="logo">AF<span>show</span></div>
+    <div class="who" id="who"></div>
+    <button class="ghost sm" id="logoutBtn">خروج</button>
+  </header>
+
+  <main>
+    <div class="tabs">
+      <button class="tab active" data-tab="overview">نظرة عامة</button>
+      <button class="tab" data-tab="requests">طلبات مقدمي الخدمة</button>
+      <button class="tab" data-tab="users">المستخدمون</button>
+      <button class="tab" data-tab="bookings">الحجوزات</button>
+    </div>
+
+    <div id="panel-overview">
+      <div class="stats" id="statsBox"></div>
+    </div>
+
+    <div id="panel-requests" class="hidden">
+      <div class="toolbar">
+        <h2>طلبات مقدمي الخدمة</h2>
+        <div class="filters">
+          <button class="chip active" data-filter="all">الكل</button>
+          <button class="chip" data-filter="pending">بانتظار الموافقة</button>
+          <button class="chip" data-filter="approved">مقبول</button>
+          <button class="chip" data-filter="rejected">مرفوض</button>
+        </div>
+        <button class="ghost sm" data-refresh="requests">تحديث</button>
+      </div>
+      <div class="panel"><div id="requestsBox" class="empty">جاري التحميل...</div></div>
+    </div>
+
+    <div id="panel-users" class="hidden">
+      <div class="toolbar">
+        <h2>كل المستخدمين</h2>
+        <button class="ghost sm" data-refresh="users">تحديث</button>
+      </div>
+      <div class="panel"><div id="usersBox" class="empty">جاري التحميل...</div></div>
+    </div>
+
+    <div id="panel-bookings" class="hidden">
+      <div class="toolbar">
+        <h2>كل الحجوزات</h2>
+        <button class="ghost sm" data-refresh="bookings">تحديث</button>
+      </div>
+      <div class="panel"><div id="bookingsBox" class="empty">جاري التحميل...</div></div>
+    </div>
+  </main>
+</section>
+
+<div id="modal" class="overlay hidden">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="mTitle">تفاصيل الطلب</h3>
+      <button class="ghost sm" id="mClose">إغلاق</button>
+    </div>
+    <div class="modal-body" id="mBody"></div>
+    <div class="modal-foot" id="mFoot"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var KEY = 'afshow_admin_session';
+  var session = null;
+  var reqStatus = '';
+  var $ = function (id) { return document.getElementById(id); };
+
+  function toast(message, bad) {
+    var el = $('toast');
+    el.textContent = message;
+    el.className = 'toast show' + (bad ? ' bad' : '');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.className = 'toast'; }, 2600);
+  }
+
+  function api(path, options) {
+    options = options || {};
+    var headers = { 'Accept': 'application/json' };
+    if (options.body) headers['Content-Type'] = 'application/json';
+    if (session && session.token) headers['Authorization'] = 'Bearer ' + session.token;
+    return fetch('/api' + path, {
+      method: options.method || 'GET',
+      headers: headers,
+      body: options.body ? JSON.stringify(options.body) : undefined
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var body = null;
+        try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
+        if (!res.ok) {
+          var message = body && body.error && body.error.message ? body.error.message : 'فشل الطلب (' + res.status + ')';
+          if (res.status === 401) signOut();
+          throw new Error(message);
+        }
+        return body;
+      });
+    });
+  }
+
+  function esc(value) {
+    return String(value === null || value === undefined ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function money(value) {
+    if (value === null || value === undefined) return '—';
+    return Number(value).toLocaleString('ar-EG-u-nu-latn');
+  }
+
+  function when(value) {
+    if (!value) return '—';
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return '—';
+    return date.toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' });
+  }
+
+  function statusPill(status) {
+    var labels = {
+      pending: 'بانتظار الموافقة', approved: 'مقبول', rejected: 'مرفوض',
+      accepted: 'تم القبول', completed: 'مكتمل', cancelled: 'ملغي'
+    };
+    var known = ['pending', 'approved', 'rejected', 'accepted', 'completed', 'cancelled'];
+    var cls = known.indexOf(status) >= 0 ? status : 'other';
+    return '<span class="pill ' + cls + '">' + esc(labels[status] || status || '—') + '</span>';
+  }
+
+  function saveSession(value) {
+    session = value;
+    try {
+      if (value) localStorage.setItem(KEY, JSON.stringify(value));
+      else localStorage.removeItem(KEY);
+    } catch (e) { /* التخزين مش متاح */ }
+  }
+
+  function restoreSession() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      return parsed && parsed.token ? parsed : null;
+    } catch (e) { return null; }
+  }
+
+  function signOut() {
+    saveSession(null);
+    $('app').classList.add('hidden');
+    $('login').classList.remove('hidden');
+  }
+
+  function enter(value) {
+    saveSession(value);
+    $('login').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    $('who').textContent = (value.user && value.user.name ? value.user.name : '') +
+      (value.user && value.user.phone ? ' · ' + value.user.phone : '');
+    loadAll();
+  }
+
+  function login() {
+    var phone = $('phone').value.trim();
+    var password = $('password').value;
+    if (!phone || !password) {
+      $('loginErr').textContent = 'اكتب الرقم والباسورد';
+      return;
+    }
+    $('loginBtn').disabled = true;
+    $('loginErr').textContent = '';
+    api('/auth/login', { method: 'POST', body: { phone: phone, password: password } })
+      .then(function (res) {
+        var data = res.data || {};
+        if (!data.user || data.user.role !== 'admin') {
+          throw new Error('الحساب ده مش مدير تطبيق');
+        }
+        enter({ token: data.token, user: data.user });
+      })
+      .catch(function (error) { $('loginErr').textContent = error.message; })
+      .then(function () { $('loginBtn').disabled = false; });
+  }
+
+  function loadAll() {
+    loadStats();
+    loadRequests();
+    loadUsers();
+    loadBookings();
+  }
+
+  function loadStats() {
+    api('/admin/stats').then(function (res) {
+      var data = res.data || {};
+      var users = data.users || {};
+      var providers = data.providers || {};
+      var bookings = data.bookings || {};
+      var total = function (obj) {
+        return Object.keys(obj).reduce(function (sum, key) { return sum + Number(obj[key] || 0); }, 0);
+      };
+      var cards = [
+        { label: 'كل المستخدمين', value: total(users) },
+        { label: 'عملاء', value: users.customer || 0 },
+        { label: 'مقدمو خدمة', value: total(providers) },
+        { label: 'طلبات مستنية', value: providers.pending || 0 },
+        { label: 'حجوزات', value: total(bookings) },
+        { label: 'حجوزات مكتملة', value: bookings.completed || 0 }
+      ];
+      $('statsBox').innerHTML = cards.map(function (card) {
+        return '<div class="stat"><b>' + esc(card.value) + '</b><small>' + esc(card.label) + '</small></div>';
+      }).join('');
+    }).catch(function (error) { toast(error.message, true); });
+  }
+
+  function loadRequests() {
+    var box = $('requestsBox');
+    box.className = 'empty';
+    box.textContent = 'جاري التحميل...';
+    var qs = '/admin/providers?limit=50' + (reqStatus ? '&status=' + reqStatus : '');
+    api(qs).then(function (res) {
+      var rows = res.data || [];
+      if (!rows.length) {
+        box.className = 'empty';
+        box.textContent = reqStatus === 'pending'
+          ? 'مفيش طلبات مستنية دلوقتي.'
+          : 'مفيش طلبات في القسم ده.';
+        return;
+      }
+      var html = '<table><thead><tr>' +
+        '<th>#</th><th>النشاط</th><th>صاحب النشاط</th><th>الهاتف</th>' +
+        '<th>الفئة</th><th>المدينة</th><th>المستندات</th><th>الحالة</th><th>إجراءات</th>' +
+        '</tr></thead><tbody>' + rows.map(function (p) {
+          return '<tr>' +
+            '<td>' + esc(p.id) + '</td>' +
+            '<td><b>' + esc(p.business_name) + '</b></td>' +
+            '<td>' + esc(p.owner_name || '—') + '</td>' +
+            '<td dir="ltr">' + esc(p.phone || '—') + '</td>' +
+            '<td>' + esc(p.category || '—') + '</td>' +
+            '<td>' + esc(p.city || '—') + '</td>' +
+            '<td>' + esc(p.documents_count || 0) + '</td>' +
+            '<td>' + statusPill(p.status) + '</td>' +
+            '<td><div class="actions">' +
+              '<button class="ghost sm" data-detail="' + esc(p.id) + '">تفاصيل</button>' +
+              (p.status === 'pending'
+                ? '<button class="ok sm" data-approve="' + esc(p.id) + '">موافقة</button>' +
+                  '<button class="bad sm" data-reject="' + esc(p.id) + '">رفض</button>'
+                : '') +
+            '</div></td>' +
+          '</tr>';
+        }).join('') + '</tbody></table>';
+      box.className = '';
+      box.innerHTML = html;
+    }).catch(function (error) {
+      box.className = 'empty';
+      box.textContent = error.message;
+    });
+  }
+
+
+  function myId() {
+    return session && session.user ? session.user.id : null;
+  }
+
+  function userActions(u) {
+    if (u.id === myId()) return '<span class="pill other">إنت</span>';
+    var toggle = u.is_active
+      ? '<button class="ghost sm" data-toggle-user="' + esc(u.id) + '" data-active="1">إيقاف</button>'
+      : '<button class="ok sm" data-toggle-user="' + esc(u.id) + '" data-active="0">تفعيل</button>';
+    return '<div class="actions">' + toggle +
+      '<button class="bad sm" data-del-user="' + esc(u.id) + '" data-name="' + esc(u.name) + '">حذف</button>' +
+      '</div>';
+  }
+
+  function toggleUser(id, active) {
+    api('/admin/users/' + id + '/status', { method: 'PATCH', body: { is_active: !active } })
+      .then(function () {
+        toast(active ? 'تم إيقاف الحساب' : 'تم تفعيل الحساب');
+        loadUsers();
+      })
+      .catch(function (error) { toast(error.message, true); });
+  }
+
+  function deleteUser(id, name) {
+    var ok = confirm('حذف حساب "' + name + '" نهائيًا؟\n\nهيتمسح معاه كل حاجة مرتبطة بيه: بيانات مقدم الخدمة، المستندات، الخدمات، الحجوزات والتقييمات. مفيش رجوع.');
+    if (!ok) return;
+    api('/admin/users/' + id, { method: 'DELETE' })
+      .then(function () {
+        toast('تم حذف الحساب');
+        loadUsers();
+        loadStats();
+        loadRequests();
+      })
+      .catch(function (error) { toast(error.message, true); });
+  }
+
+  function loadUsers() {
+    var box = $('usersBox');
+    box.className = 'empty';
+    box.textContent = 'جاري التحميل...';
+    api('/admin/users').then(function (res) {
+      var rows = res.data || [];
+      if (!rows.length) {
+        box.className = 'empty';
+        box.textContent = 'مفيش مستخدمين.';
+        return;
+      }
+      var roles = { admin: 'مدير', provider: 'مقدم خدمة', customer: 'عميل' };
+      var html = '<table><thead><tr>' +
+        '<th>#</th><th>الاسم</th><th>الهاتف</th><th>النوع</th><th>الحالة</th><th>تاريخ التسجيل</th><th>إجراءات</th>' +
+        '</tr></thead><tbody>' + rows.map(function (u) {
+          return '<tr>' +
+            '<td>' + esc(u.id) + '</td>' +
+            '<td>' + esc(u.name) + '</td>' +
+            '<td dir="ltr">' + esc(u.phone) + '</td>' +
+            '<td>' + esc(roles[u.role] || u.role) + '</td>' +
+            '<td>' + (u.is_active ? '<span class="pill approved">مفعّل</span>' : '<span class="pill rejected">موقوف</span>') + '</td>' +
+            '<td>' + when(u.created_at) + '</td>' +
+            '<td>' + userActions(u) + '</td>' +
+          '</tr>';
+        }).join('') + '</tbody></table>';
+      box.className = '';
+      box.innerHTML = html;
+    }).catch(function (error) {
+      box.className = 'empty';
+      box.textContent = error.message;
+    });
+  }
+
+  function loadBookings() {
+    var box = $('bookingsBox');
+    box.className = 'empty';
+    box.textContent = 'جاري التحميل...';
+    api('/admin/bookings?limit=50').then(function (res) {
+      var rows = res.data || [];
+      if (!rows.length) {
+        box.className = 'empty';
+        box.textContent = 'مفيش حجوزات لسه.';
+        return;
+      }
+      var html = '<table><thead><tr>' +
+        '<th>#</th><th>العميل</th><th>مقدم الخدمة</th><th>الخدمة</th>' +
+        '<th>الموعد</th><th>السعر</th><th>الحالة</th>' +
+        '</tr></thead><tbody>' + rows.map(function (b) {
+          return '<tr>' +
+            '<td>' + esc(b.id) + '</td>' +
+            '<td>' + esc(b.customer ? b.customer.name : '—') + '</td>' +
+            '<td>' + esc(b.provider ? b.provider.business_name : '—') + '</td>' +
+            '<td>' + esc(b.service ? b.service.name : '—') + '</td>' +
+            '<td>' + when(b.scheduled_at) + '</td>' +
+            '<td>' + money(b.service ? b.service.price : null) + '</td>' +
+            '<td>' + statusPill(b.status) + '</td>' +
+          '</tr>';
+        }).join('') + '</tbody></table>';
+      box.className = '';
+      box.innerHTML = html;
+    }).catch(function (error) {
+      box.className = 'empty';
+      box.textContent = error.message;
+    });
+  }
+
+
+  var DOC_LABELS = {
+    id_card: 'بطاقة الرقم القومي',
+    commercial_register: 'السجل التجاري',
+    license: 'رخصة',
+    shop_photo: 'صور المكان',
+    portfolio: 'أعمال سابقة',
+    other: 'مستند آخر'
+  };
+
+  function openDetail(id) {
+    $('mTitle').textContent = 'تفاصيل الطلب #' + id;
+    $('mBody').innerHTML = '<div class="empty">جاري التحميل...</div>';
+    $('mFoot').innerHTML = '';
+    $('modal').classList.remove('hidden');
+
+    api('/admin/providers/' + id).then(function (res) {
+      var data = res.data || {};
+      var p = data.provider || {};
+      var documents = data.documents || [];
+      var services = data.services || [];
+
+      $('mTitle').textContent = p.business_name || ('تفاصيل الطلب #' + id);
+
+      var kv = [
+        ['صاحب النشاط', p.owner_name],
+        ['الهاتف', p.phone],
+        ['الإيميل', p.email],
+        ['الفئة', p.category],
+        ['المدينة', p.city],
+        ['العنوان', p.address],
+        ['مناطق الخدمة', (p.service_areas || []).join('، ')],
+        ['تاريخ التقديم', when(p.created_at)],
+        ['حالة الطلب', p.status === 'pending' ? 'بانتظار الموافقة' : (p.status === 'approved' ? 'مقبول' : 'مرفوض')]
+      ];
+      var html = '<div class="kv">' + kv.map(function (row) {
+        return '<div><span>' + esc(row[0]) + '</span>' + esc(row[1] || '—') + '</div>';
+      }).join('') + '</div>';
+
+      if (p.description) {
+        html += '<div class="sec">الوصف</div><div style="font-size:13px;line-height:1.7">' + esc(p.description) + '</div>';
+      }
+
+      html += '<div class="sec">المستندات (' + documents.length + ')</div>';
+      if (!documents.length) {
+        html += '<div class="note">مفيش مستندات مرفوعة.</div>';
+      } else {
+        html += '<div class="docs">' + documents.map(function (d) {
+          var url = d.file_url || '';
+          var type = (d.mime_type || '').toLowerCase();
+          var isImage = type.indexOf('image/') === 0 && type.indexOf('heic') < 0;
+          var isPdf = type.indexOf('pdf') >= 0 || /\.pdf$/i.test(url);
+          var thumb = isImage
+            ? '<img class="thumb" src="' + esc(url) + '" alt="" onclick="window.open(this.src)">'
+            : '<div class="ph">' + (isPdf ? '📄' : '📎') + '</div>';
+          return '<div class="doc">' + thumb +
+            '<div class="cap"><b>' + esc(DOC_LABELS[d.doc_type] || d.doc_type) + '</b>' +
+            '<small>' + esc(d.original_name || '') + '</small>' +
+            '<a href="' + esc(url) + '" target="_blank" rel="noopener">فتح الملف</a></div></div>';
+        }).join('') + '</div>';
+      }
+
+      if (services.length) {
+        html += '<div class="sec">الخدمات (' + services.length + ')</div>';
+        html += services.map(function (s) {
+          return '<div class="svc"><b>' + esc(s.name) + '</b><span>' +
+            money(s.price) + ' · ' + esc(s.duration_minutes || 0) + ' دقيقة</span></div>';
+        }).join('');
+      }
+
+      $('mBody').innerHTML = html;
+
+      if (p.status === 'pending') {
+        $('mFoot').innerHTML =
+          '<button class="bad" data-reject="' + esc(p.id) + '">رفض</button>' +
+          '<button class="ok" data-approve="' + esc(p.id) + '">موافقة</button>';
+      } else {
+        $('mFoot').innerHTML = '<button class="ghost" id="mClose2">إغلاق</button>';
+      }
+    }).catch(function (error) {
+      $('mBody').innerHTML = '<div class="empty">' + esc(error.message) + '</div>';
+    });
+  }
+
+  function closeDetail() {
+    $('modal').classList.add('hidden');
+    $('mBody').innerHTML = '';
+  }
+
+  function approve(id) {
+    if (!confirm('تأكيد الموافقة على الطلب رقم ' + id + '؟')) return;
+    api('/admin/providers/' + id + '/approve', { method: 'POST' })
+      .then(function () { toast('تمت الموافقة'); closeDetail(); loadRequests(); loadStats(); })
+      .catch(function (error) { toast(error.message, true); });
+  }
+
+  function reject(id) {
+    var reason = prompt('اكتب سبب الرفض (هيظهر لمقدم الخدمة):');
+    if (reason === null) return;
+    reason = reason.trim();
+    if (reason.length < 3) { toast('السبب قصير جدًا', true); return; }
+    api('/admin/providers/' + id + '/reject', { method: 'POST', body: { reason: reason } })
+      .then(function () { toast('تم رفض الطلب'); closeDetail(); loadRequests(); loadStats(); })
+      .catch(function (error) { toast(error.message, true); });
+  }
+
+  document.addEventListener('click', function (event) {
+    var target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    if (target.id === 'loginBtn') return login();
+    if (target.id === 'logoutBtn') return signOut();
+    if (target.id === 'mClose' || target.id === 'mClose2') return closeDetail();
+    if (target.id === 'modal') return closeDetail();
+    var detailId = target.getAttribute('data-detail');
+    if (detailId) return openDetail(detailId);
+    var approveId = target.getAttribute('data-approve');
+    if (approveId) return approve(approveId);
+    var rejectId = target.getAttribute('data-reject');
+    if (rejectId) return reject(rejectId);
+    var toggleId = target.getAttribute('data-toggle-user');
+    if (toggleId) return toggleUser(toggleId, target.getAttribute('data-active') === '1');
+    var delId = target.getAttribute('data-del-user');
+    if (delId) return deleteUser(delId, target.getAttribute('data-name') || '');
+
+    var filter = target.getAttribute('data-filter');
+    if (filter) {
+      reqStatus = filter === 'all' ? '' : filter;
+      document.querySelectorAll('.chip').forEach(function (chip) {
+        chip.classList.toggle('active', chip === target);
+      });
+      return loadRequests();
+    }
+    var refresh = target.getAttribute('data-refresh');
+    if (refresh === 'requests') return loadRequests();
+    if (refresh === 'users') return loadUsers();
+    if (refresh === 'bookings') return loadBookings();
+    if (target.classList.contains('tab')) {
+      var name = target.getAttribute('data-tab');
+      document.querySelectorAll('.tab').forEach(function (tab) {
+        tab.classList.toggle('active', tab === target);
+      });
+      ['overview', 'requests', 'users', 'bookings'].forEach(function (key) {
+        $('panel-' + key).classList.toggle('hidden', key !== name);
+      });
+    }
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && !$('login').classList.contains('hidden')) login();
+    if (event.key === 'Escape' && !$('modal').classList.contains('hidden')) closeDetail();
+  });
+
+  var saved = restoreSession();
+  if (saved) enter(saved);
+  else $('login').classList.remove('hidden');
+})();
+</script>
+</body>
+</html>

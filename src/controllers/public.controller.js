@@ -1,0 +1,284 @@
+'use strict';
+
+const db = require('../db');
+const config = require('../config');
+const serialize = require('../utils/serialize');
+const { notFound } = require('../errors');
+
+// GET /api/public/categories
+async function listCategories(req, res) {
+  const { rows } = await db.query(
+    `SELECT c.id, c.name,
+            count(p.id) FILTER (WHERE p.status = 'approved') AS providers_count
+       FROM categories c
+       LEFT JOIN providers p ON p.category_id = c.id
+      GROUP BY c.id, c.name
+      ORDER BY providers_count DESC, c.name ASC`
+  );
+  res.json({ data: rows });
+}
+
+// GET /api/public/categories/:id/subcategories
+async function listSubcategories(req, res) {
+  const categoryId = Number(req.params.id);
+
+  const { rows } = await db.query(
+    `SELECT s.id, s.name, s.is_general, s.sort_order,
+            (SELECT count(DISTINCT p.id)
+               FROM providers p
+               LEFT JOIN services sv ON sv.provider_id = p.id AND sv.is_active
+              WHERE p.status = 'approved'
+                AND (
+                  (s.is_general AND p.category_id = s.category_id)
+                  OR (NOT s.is_general AND sv.subcategory_id = s.id)
+                )
+            ) AS providers_count
+       FROM subcategories s
+      WHERE s.category_id = $1 AND s.is_active
+      ORDER BY s.is_general DESC, s.sort_order, s.name`,
+    [categoryId]
+  );
+
+  res.json({ data: rows });
+}
+
+// GET /api/public/providers
+async function listProviders(req, res) {
+  const { q, category, subcategory, city, sort, page, limit } = req.valid.query;
+
+  const params = [];
+  const where = [`p.status = 'approved'`];
+
+  if (q) {
+    params.push(`%${q}%`);
+    where.push(
+      `(p.business_name ILIKE $${params.length} OR p.description ILIKE $${params.length} OR c.name ILIKE $${params.length} OR p.city ILIKE $${params.length})`
+    );
+  }
+  if (category) {
+    if (/^\d+$/.test(String(category))) {
+      params.push(Number(category));
+      where.push(`p.category_id = $${params.length}`);
+    } else {
+      params.push(category);
+      where.push(`lower(c.name) = lower($${params.length})`);
+    }
+  }
+  if (city) {
+    params.push(`%${city}%`);
+    where.push(`p.city ILIKE $${params.length}`);
+  }
+  if (subcategory) {
+    const sub = await db.query(
+      'SELECT id, category_id, is_general FROM subcategories WHERE id = $1 AND is_active',
+      [subcategory]
+    );
+    if (!sub.rowCount) throw notFound('القسم الفرعي غير موجود', 'SUBCATEGORY_NOT_FOUND');
+
+    if (sub.rows[0].is_general) {
+      // القسم الشامل = كل مقدمي الخدمة في القسم الكبير
+      params.push(sub.rows[0].category_id);
+      where.push(`p.category_id = $${params.length}`);
+    } else {
+      params.push(subcategory);
+      where.push(
+        `EXISTS (SELECT 1 FROM services sv
+                  WHERE sv.provider_id = p.id AND sv.is_active AND sv.subcategory_id = $${params.length})`
+      );
+    }
+  }
+
+  const orderBy =
+    {
+      rating: 'p.rating_avg DESC, p.rating_count DESC, p.id DESC',
+      price_asc: 'price_from ASC, p.id DESC',
+      price_desc: 'price_from DESC, p.id DESC',
+      newest: 'p.created_at DESC',
+    }[sort || 'rating'] || 'p.rating_avg DESC, p.id DESC';
+
+  const whereSql = `WHERE ${where.join(' AND ')}`;
+
+  const countResult = await db.query(
+    `SELECT count(*) AS total
+       FROM providers p
+       LEFT JOIN categories c ON c.id = p.category_id
+       ${whereSql}`,
+    params
+  );
+
+  const { rows } = await db.query(
+    `SELECT p.id, p.business_name, p.category_id, c.name AS category_name, p.description, p.city,
+            p.service_areas, p.rating_avg, p.rating_count, p.created_at,
+            (SELECT min(s.price) FROM services s WHERE s.provider_id = p.id AND s.is_active) AS price_from
+       FROM providers p
+       LEFT JOIN categories c ON c.id = p.category_id
+       ${whereSql}
+      ORDER BY ${orderBy}
+      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, limit, (page - 1) * limit]
+  );
+
+  res.json({
+    data: rows.map(serialize.providerPublic),
+    meta: serialize.pagination({ page, limit, total: countResult.rows[0].total }),
+  });
+}
+
+async function findApprovedProvider(id) {
+  const { rows } = await db.query(
+    `SELECT p.id, p.business_name, p.category_id, c.name AS category_name, p.description, p.city,
+            p.address, p.service_areas, p.rating_avg, p.rating_count, p.status, p.created_at
+       FROM providers p
+       LEFT JOIN categories c ON c.id = p.category_id
+      WHERE p.id = $1`,
+    [id]
+  );
+  const provider = rows[0];
+  if (!provider || provider.status !== 'approved') {
+    throw notFound('مقدم الخدمة غير موجود', 'PROVIDER_NOT_FOUND');
+  }
+  return provider;
+}
+
+// GET /api/public/providers/:id
+async function providerDetail(req, res) {
+  const providerId = Number(req.params.id);
+  const provider = await findApprovedProvider(providerId);
+
+  const [services, hours, reviews] = await Promise.all([
+    db.query(
+      'SELECT * FROM services WHERE provider_id = $1 AND is_active ORDER BY price ASC',
+      [providerId]
+    ),
+    db.query('SELECT * FROM working_hours WHERE provider_id = $1 ORDER BY weekday, start_time', [
+      providerId,
+    ]),
+    db.query(
+      `SELECT r.*, u.name AS customer_name
+         FROM reviews r
+         JOIN users u ON u.id = r.customer_id
+        WHERE r.provider_id = $1
+        ORDER BY r.created_at DESC
+        LIMIT 10`,
+      [providerId]
+    ),
+  ]);
+
+  let isFavorite = false;
+  if (req.user) {
+    const favorite = await db.query(
+      'SELECT 1 FROM favorites WHERE customer_id = $1 AND provider_id = $2',
+      [req.user.id, providerId]
+    );
+    isFavorite = favorite.rowCount > 0;
+  }
+
+  const prices = services.rows.map((service) => service.price);
+
+  res.json({
+    data: {
+      provider: {
+        ...serialize.providerPublic({
+          ...provider,
+          price_from: prices.length ? Math.min(...prices) : null,
+        }),
+        is_favorite: isFavorite,
+      },
+      services: services.rows.map(serialize.service),
+      working_hours: hours.rows.map(serialize.workingHour),
+      reviews: reviews.rows.map(serialize.review),
+    },
+  });
+}
+
+// GET /api/public/providers/:id/reviews
+async function providerReviews(req, res) {
+  const providerId = Number(req.params.id);
+  await findApprovedProvider(providerId);
+  const { page, limit } = req.valid.query;
+
+  const countResult = await db.query('SELECT count(*) AS total FROM reviews WHERE provider_id = $1', [
+    providerId,
+  ]);
+
+  const { rows } = await db.query(
+    `SELECT r.*, u.name AS customer_name
+       FROM reviews r
+       JOIN users u ON u.id = r.customer_id
+      WHERE r.provider_id = $1
+      ORDER BY r.created_at DESC
+      LIMIT $2 OFFSET $3`,
+    [providerId, limit, (page - 1) * limit]
+  );
+
+  res.json({
+    data: rows.map(serialize.review),
+    meta: serialize.pagination({ page, limit, total: countResult.rows[0].total }),
+  });
+}
+
+// GET /api/public/providers/:id/availability?date=YYYY-MM-DD&service_id=1
+async function availability(req, res) {
+  const providerId = Number(req.params.id);
+  await findApprovedProvider(providerId);
+
+  const { date, service_id: serviceId } = req.valid.query;
+  let duration = 30;
+
+  if (serviceId) {
+    const service = await db.query(
+      'SELECT duration_minutes FROM services WHERE id = $1 AND provider_id = $2 AND is_active',
+      [serviceId, providerId]
+    );
+    if (!service.rowCount) throw notFound('الخدمة غير موجودة', 'SERVICE_NOT_FOUND');
+    duration = service.rows[0].duration_minutes;
+  }
+
+  const { rows } = await db.query(
+    `WITH day_hours AS (
+       SELECT start_time, end_time
+         FROM working_hours
+        WHERE provider_id = $1
+          AND weekday = EXTRACT(DOW FROM $2::date)::int
+     ),
+     slots AS (
+       SELECT gs AS slot_ts
+         FROM day_hours,
+              generate_series($2::date + day_hours.start_time,
+                              $2::date + day_hours.end_time - make_interval(mins => $3),
+                              interval '30 minutes') AS gs
+     )
+     SELECT to_char(s.slot_ts, 'HH24:MI') AS time,
+            (s.slot_ts AT TIME ZONE $4) AS starts_at,
+            EXISTS (
+              SELECT 1
+                FROM bookings b
+               WHERE b.provider_id = $1
+                 AND b.scheduled_at = (s.slot_ts AT TIME ZONE $4)
+                 AND b.status IN ('pending', 'accepted')
+            ) AS taken
+       FROM slots s
+      WHERE (s.slot_ts AT TIME ZONE $4) > now()
+      ORDER BY s.slot_ts
+      LIMIT 200`,
+    [providerId, date, duration, config.timezone]
+  );
+
+  res.json({
+    data: {
+      date,
+      timezone: config.timezone,
+      duration_minutes: duration,
+      slots: rows,
+    },
+  });
+}
+
+module.exports = {
+  listCategories,
+  listSubcategories,
+  listProviders,
+  providerDetail,
+  providerReviews,
+  availability,
+};

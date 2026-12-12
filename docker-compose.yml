@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:14-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-afshow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-afshow_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-afshow}
+      TZ: ${APP_TIMEZONE:-Africa/Cairo}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-afshow} -d ${POSTGRES_DB:-afshow}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgres://${POSTGRES_USER:-afshow}:${POSTGRES_PASSWORD:-afshow_secret}@db:5432/${POSTGRES_DB:-afshow}
+      JWT_SECRET: ${JWT_SECRET:-change_this_to_a_long_random_string}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-30d}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Africa/Cairo}
+      UPLOAD_DIR: /app/uploads
+      UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-5}
+      ADMIN_PHONE: ${ADMIN_PHONE:-01000000000}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin@12345}
+      ADMIN_NAME: ${ADMIN_NAME:-مدير التطبيق}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+    ports:
+      - "${API_PORT:-4000}:4000"
+    volumes:
+      - uploads:/app/uploads
+
+volumes:
+  db_data:
+  uploads:

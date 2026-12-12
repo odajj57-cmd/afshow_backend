@@ -1,0 +1,24 @@
+تحديث الباك اند: الأقسام الفرعية + نشر الخدمة
+=============================================
+
+الملفات:
+  migrations/002_subcategories.sql        (جديد: جدول الأقسام الفرعية + البيانات المبدئية)
+  src/routes/public.routes.js             (مسار الأقسام الفرعية)
+  src/controllers/public.controller.js    (listSubcategories + فلترة مقدمي الخدمة بالقسم الفرعي)
+  src/validators/public.validator.js      (بارامتر subcategory)
+  src/controllers/provider.controller.js  (نشر خدمة بقسم فرعي)
+  src/validators/provider.validator.js    (subcategory_id في الخدمة)
+  src/utils/serialize.js                  (الخدمة بترجع subcategory_id)
+
+الخطوات:
+1) فك الضغط جوه afshow_backend ووافق على استبدال الملفات.
+2) npm run migrate
+3) السيرفر بيعمل ريستارت لوحده (node --watch). لو مش حصل، وقّفه وشغله تاني.
+
+اختبار سريع في المتصفح:
+  http://localhost:4000/api/public/categories/1/subcategories
+
+المسارات الجديدة:
+  GET  /api/public/categories/:id/subcategories
+  GET  /api/public/providers?subcategory=5      (القسم الشامل بيرجع كل القسم الكبير)
+  POST /api/provider/services   + subcategory_id
