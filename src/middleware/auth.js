@@ -11,7 +11,6 @@ function readToken(req) {
   return token.trim();
 }
 
-// يتأكد إن التوكن سليم وإن الحساب لسه موجود ومفعّل
 async function authenticate(req, res, next) {
   try {
     const token = readToken(req);
@@ -49,7 +48,6 @@ function requireRole(...roles) {
   };
 }
 
-// يقرأ التوكن لو موجود لكن مبيجبرش عليه (مفيد في مسارات عامة)
 async function optionalAuth(req, res, next) {
   const token = readToken(req);
   if (!token) return next();

@@ -2,7 +2,13 @@
 
 const { shortTime } = require('./time');
 
-// كل الدوال دي بتحول صفوف الداتابيز لشكل JSON ثابت للـ API (أسماء الحقول snake_case)
+const AVATAR_SQL = `(SELECT d.file_path
+            FROM provider_documents d
+           WHERE d.provider_id = p.id
+             AND d.doc_type IN ('profile_photo', 'other')
+             AND (d.mime_type LIKE 'image/%' OR d.file_path ~* '\\.(jpg|jpeg|png|webp|heic)$')
+           ORDER BY (d.doc_type = 'profile_photo') DESC, d.created_at ASC
+           LIMIT 1) AS avatar_path`;
 
 function user(row) {
   if (!row) return null;
@@ -52,11 +58,13 @@ function workingHour(row) {
   };
 }
 
-// مقدم الخدمة في القوائم العامة (بدون بيانات حساسة)
 function providerPublic(row) {
   return {
     id: row.id,
     business_name: row.business_name,
+    owner_name: row.owner_name || null,
+    service_name: row.service_name || null,
+    avatar_url: row.avatar_path || null,
     category: row.category_name || null,
     category_id: row.category_id || null,
     description: row.description,
@@ -70,12 +78,13 @@ function providerPublic(row) {
   };
 }
 
-// مقدم الخدمة لصاحبه أو للأدمن
 function providerSelf(row) {
   return {
     id: row.id,
     user_id: row.user_id,
     business_name: row.business_name,
+    owner_name: row.owner_name || null,
+    avatar_url: row.avatar_path || null,
     category: row.category_name || null,
     category_id: row.category_id || null,
     description: row.description,
@@ -145,6 +154,7 @@ function pagination({ page, limit, total }) {
 }
 
 module.exports = {
+  AVATAR_SQL,
   user,
   document,
   service,

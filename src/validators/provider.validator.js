@@ -2,35 +2,49 @@
 
 const { z, phone, password, email, workingHour, arrayLike, jsonLike, booleanLike, numberLike } = require('./common');
 
-const DOC_TYPES = ['id_card', 'commercial_register', 'license', 'shop_photo', 'portfolio', 'other'];
+const DOC_TYPES = [
+  'id_card',
+  'commercial_register',
+  'license',
+  'shop_photo',
+  'portfolio',
+  'profile_photo',
+  'other',
+];
 
 const documentTypes = z.preprocess(
   arrayLike,
   z.array(z.enum(DOC_TYPES, 'نوع المستند غير معروف')).max(10).optional()
 );
 
-// POST /api/provider/apply  (multipart: بيانات + ملفات)
-const applySchema = z.object({
-  name: z.string().trim().min(2, 'اسم المسؤول مطلوب').max(80, 'الاسم طويل جداً'),
-  phone,
-  email,
-  password,
-  business_name: z.string().trim().min(2, 'اسم النشاط مطلوب').max(120, 'اسم النشاط طويل جداً'),
-  category: z.string().trim().min(2, 'فئة الخدمة مطلوبة').max(60, 'اسم الفئة طويل جداً'),
-  description: z.string().trim().max(2000, 'الوصف طويل جداً').optional(),
-  city: z.string().trim().max(80).optional(),
-  address: z.string().trim().max(200).optional(),
-  service_areas: z.preprocess(
-    arrayLike,
-    z.array(z.string().trim().min(1)).max(20, 'الحد الأقصى 20 منطقة').default([])
-  ),
-  working_hours: z.preprocess(jsonLike, z.array(workingHour).max(30, 'عدد المواعيد كبير').default([])),
-  document_types: documentTypes,
-});
+const applySchema = z
+  .object({
+    name: z.string().trim().min(2, 'اسم المسؤول مطلوب').max(80, 'الاسم طويل جداً'),
+    phone,
+    email,
+    password,
+    business_name: z.string().trim().min(2, 'اسم النشاط مطلوب').max(120, 'اسم النشاط طويل جداً'),
+    category_id: z.preprocess(numberLike, z.number().int().positive().optional()),
+    category: z.string().trim().max(60, 'اسم الفئة طويل جداً').optional(),
+    description: z.string().trim().max(2000, 'الوصف طويل جداً').optional(),
+    city: z.string().trim().max(80).optional(),
+    address: z.string().trim().max(200).optional(),
+    service_areas: z.preprocess(
+      arrayLike,
+      z.array(z.string().trim().min(1)).max(20, 'الحد الأقصى 20 منطقة').default([])
+    ),
+    working_hours: z.preprocess(jsonLike, z.array(workingHour).max(30, 'عدد المواعيد كبير').default([])),
+    document_types: documentTypes,
+  })
+  .refine((data) => data.category_id !== undefined || (data.category || '').trim().length >= 2, {
+    message: 'اختار القسم الرئيسي',
+    path: ['category_id'],
+  });
 
 const updateProfileSchema = z
   .object({
     business_name: z.string().trim().min(2, 'اسم النشاط مطلوب').max(120).optional(),
+    category_id: z.preprocess(numberLike, z.number().int().positive().optional()),
     category: z.string().trim().min(2, 'فئة الخدمة مطلوبة').max(60).optional(),
     description: z.string().trim().max(2000).optional(),
     city: z.string().trim().max(80).optional(),
@@ -42,7 +56,7 @@ const updateProfileSchema = z
   });
 
 const serviceSchema = z.object({
-  name: z.string().trim().min(2, 'اسم الخدمة مطلوب').max(120, 'اسم الخدمة طويل جداً'),
+  name: z.string().trim().min(2, 'اسم الخدمة طويل جداً').max(120, 'اسم الخدمة طويل جداً').optional(),
   description: z.string().trim().max(1000).optional(),
   price: z.preprocess(numberLike, z.number().min(0, 'السعر لازم يكون صفر أو أكثر')),
   duration_minutes: z.preprocess(

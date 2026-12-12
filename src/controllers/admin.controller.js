@@ -4,7 +4,6 @@ const db = require('../db');
 const serialize = require('../utils/serialize');
 const { notFound, ApiError } = require('../errors');
 
-// GET /api/admin/providers?status=pending
 async function listApplications(req, res) {
   const { status, q, page, limit } = req.valid.query;
 
@@ -34,6 +33,7 @@ async function listApplications(req, res) {
 
   const { rows } = await db.query(
     `SELECT p.*, c.name AS category_name, u.name AS owner_name, u.phone, u.email,
+            ${serialize.AVATAR_SQL},
             (SELECT count(*) FROM provider_documents d WHERE d.provider_id = p.id) AS documents_count
        FROM providers p
        JOIN users u ON u.id = p.user_id
@@ -53,12 +53,12 @@ async function listApplications(req, res) {
   });
 }
 
-// GET /api/admin/providers/:id
 async function applicationDetail(req, res) {
   const providerId = Number(req.params.id);
 
   const { rows } = await db.query(
-    `SELECT p.*, c.name AS category_name, u.name AS owner_name, u.phone, u.email
+    `SELECT p.*, c.name AS category_name, u.name AS owner_name, u.phone, u.email,
+            ${serialize.AVATAR_SQL}
        FROM providers p
        JOIN users u ON u.id = p.user_id
        LEFT JOIN categories c ON c.id = p.category_id
@@ -113,17 +113,14 @@ async function decide(req, res, status, reason) {
   });
 }
 
-// POST /api/admin/providers/:id/approve
 async function approveProvider(req, res) {
   await decide(req, res, 'approved', null);
 }
 
-// POST /api/admin/providers/:id/reject
 async function rejectProvider(req, res) {
   await decide(req, res, 'rejected', req.body.reason);
 }
 
-// GET /api/admin/bookings
 async function listBookings(req, res) {
   const { status, provider_id: providerId, customer_id: customerId, page, limit } = req.valid.query;
 
@@ -168,7 +165,6 @@ async function listBookings(req, res) {
   });
 }
 
-// GET /api/admin/stats
 async function stats(req, res) {
   const [providers, users, bookings] = await Promise.all([
     db.query('SELECT status, count(*) AS count FROM providers GROUP BY status'),
@@ -188,7 +184,6 @@ async function stats(req, res) {
   });
 }
 
-// GET /api/admin/users
 async function listUsers(req, res) {
   const { rows } = await db.query(
     `SELECT id, role, name, phone, email, is_active, created_at
@@ -201,7 +196,6 @@ async function listUsers(req, res) {
   });
 }
 
-// PATCH /api/admin/users/:id/status
 async function setUserStatus(req, res) {
   const userId = Number(req.params.id);
   const { is_active: isActive } = req.body;
@@ -217,7 +211,6 @@ async function setUserStatus(req, res) {
   res.json({ data: { user: { ...serialize.user(rows[0]), is_active: rows[0].is_active } } });
 }
 
-// DELETE /api/admin/users/:id
 async function deleteUser(req, res) {
   const userId = Number(req.params.id);
 
@@ -238,7 +231,6 @@ async function deleteUser(req, res) {
     }
   }
 
-  // كل الجداول المرتبطة (providers, bookings, documents, services, reviews, favorites) بتحذف معاه بالـ CASCADE
   await db.query('DELETE FROM users WHERE id = $1', [userId]);
 
   res.json({ data: { id: userId, deleted: true } });

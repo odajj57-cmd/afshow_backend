@@ -2,14 +2,9 @@
 
 const { ApiError } = require('../errors');
 
-/**
- * حد بسيط لمحاولات تسجيل الدخول في الذاكرة (مقاومة تخمين كلمات المرور).
- * لو السيرفر شغال على أكتر من نسخة، استخدم Redis أو حد على مستوى الـ proxy.
- */
 function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 20 } = {}) {
   const hits = new Map();
 
-  // تنظيف دوري عشان الذاكرة متنموش
   const cleanup = setInterval(() => {
     const now = Date.now();
     for (const [key, entry] of hits) {

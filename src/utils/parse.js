@@ -1,8 +1,5 @@
 'use strict';
 
-// multipart/form-data بيبعت كل القيم كنصوص، فبنساعد zod يفهمها
-
-// "a,b,c" أو '["a","b"]' أو مصفوفة -> مصفوفة
 function arrayLike(value) {
   if (value === undefined || value === null || value === '') return undefined;
   if (Array.isArray(value)) return value;
@@ -24,7 +21,6 @@ function arrayLike(value) {
   return value;
 }
 
-// '[{...}]' -> كائن جاهز لـ zod، ولو مش JSON يرجعه زي ما هو عشان zod يرمي خطأ واضح
 function jsonLike(value) {
   if (value === undefined || value === null || value === '') return undefined;
   if (typeof value === 'string') {
@@ -37,7 +33,6 @@ function jsonLike(value) {
   return value;
 }
 
-// 'true' / 'false' / '1' / '0' -> boolean
 function booleanLike(value) {
   if (value === undefined || value === null || value === '') return undefined;
   if (typeof value === 'boolean') return value;
@@ -47,7 +42,6 @@ function booleanLike(value) {
   return value;
 }
 
-// '123' -> 123
 function numberLike(value) {
   if (value === undefined || value === null || value === '') return undefined;
   if (typeof value === 'number') return value;

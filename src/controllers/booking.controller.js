@@ -16,7 +16,6 @@ async function findBooking(bookingId) {
   return rows[0];
 }
 
-// بيتأكد إن المستخدم له حق الوصول للحجز (العميل صاحبه أو مقدم الخدمة أو الأدمن)
 async function requireBookingAccess(bookingId, user) {
   const booking = await findBooking(bookingId);
   if (!booking) throw notFound('الحجز غير موجود', 'BOOKING_NOT_FOUND');
@@ -32,7 +31,6 @@ async function requireBookingAccess(bookingId, user) {
   throw forbidden('مش مسموح لك تشوف الحجز ده', 'BOOKING_FORBIDDEN');
 }
 
-// POST /api/bookings
 async function createBooking(req, res) {
   const {
     provider_id: providerId,
@@ -64,7 +62,6 @@ async function createBooking(req, res) {
   if (Number.isNaN(when.getTime())) throw badRequest('INVALID_DATE', 'صيغة التاريخ غير صحيحة');
   if (when.getTime() < Date.now()) throw badRequest('DATE_IN_PAST', 'اختار ميعاد في المستقبل');
 
-  // لازم الميعاد يقع جوه مواعيد عمل مقدم الخدمة (لو هو محدد مواعيد)
   const hoursCount = await db.query('SELECT count(*) AS count FROM working_hours WHERE provider_id = $1', [
     providerId,
   ]);
@@ -82,6 +79,20 @@ async function createBooking(req, res) {
     if (!inside.rowCount) {
       throw badRequest('OUTSIDE_WORKING_HOURS', 'الميعاد ده خارج مواعيد عمل مقدم الخدمة');
     }
+  }
+
+  const clash = await db.query(
+    `SELECT 1
+       FROM bookings
+      WHERE provider_id = $1
+        AND status IN ('pending', 'accepted')
+        AND scheduled_at < ($2::timestamptz + make_interval(mins => $3))
+        AND scheduled_at + make_interval(mins => duration_minutes) > $2::timestamptz
+      LIMIT 1`,
+    [providerId, when.toISOString(), chosenService.duration_minutes]
+  );
+  if (clash.rowCount) {
+    throw conflict('SLOT_TAKEN', 'الميعاد ده محجوز بالفعل، اختار ميعاد تاني');
   }
 
   const { rows } = await db.query(
@@ -108,7 +119,6 @@ async function createBooking(req, res) {
   res.status(201).json({ data: { booking: serialize.booking(booking) } });
 }
 
-// GET /api/bookings
 async function listMyBookings(req, res) {
   const { status, page, limit } = req.valid.query;
   const params = [req.user.id];
@@ -134,13 +144,11 @@ async function listMyBookings(req, res) {
   });
 }
 
-// GET /api/bookings/:id
 async function getBooking(req, res) {
   const booking = await requireBookingAccess(Number(req.params.id), req.user);
   res.json({ data: { booking: serialize.booking(booking) } });
 }
 
-// POST /api/bookings/:id/cancel
 async function cancelBooking(req, res) {
   const bookingId = Number(req.params.id);
   const booking = await requireBookingAccess(bookingId, req.user);
@@ -164,7 +172,6 @@ async function cancelBooking(req, res) {
   res.json({ data: { booking: serialize.booking(updated) } });
 }
 
-// POST /api/bookings/:id/review
 async function reviewBooking(req, res) {
   const bookingId = Number(req.params.id);
   const { rating, comment } = req.body;

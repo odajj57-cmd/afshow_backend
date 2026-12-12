@@ -1,6 +1,5 @@
 'use strict';
 
-// "9:00" / "09:00" / "09:00:00" -> "09:00:00" (شكل TIME في Postgres)
 function normalizeTime(value) {
   if (typeof value !== 'string') return value;
   const parts = value.trim().split(':');
@@ -11,7 +10,6 @@ function normalizeTime(value) {
   return `${hours}:${minutes}:${seconds}`;
 }
 
-// "09:00:00" -> "09:00" للعرض في الـ API
 function shortTime(value) {
   if (typeof value !== 'string') return value;
   return value.slice(0, 5);

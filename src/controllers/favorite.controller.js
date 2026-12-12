@@ -4,7 +4,6 @@ const db = require('../db');
 const serialize = require('../utils/serialize');
 const { notFound } = require('../errors');
 
-// GET /api/favorites
 async function listFavorites(req, res) {
   const { rows } = await db.query(
     `SELECT p.id, p.business_name, p.category_id, c.name AS category_name, p.description, p.city,
@@ -23,7 +22,6 @@ async function listFavorites(req, res) {
   });
 }
 
-// POST /api/favorites/:providerId
 async function addFavorite(req, res) {
   const providerId = Number(req.params.providerId);
 
@@ -41,7 +39,6 @@ async function addFavorite(req, res) {
   res.status(201).json({ data: { provider_id: providerId, is_favorite: true } });
 }
 
-// DELETE /api/favorites/:providerId
 async function removeFavorite(req, res) {
   const providerId = Number(req.params.providerId);
   await db.query('DELETE FROM favorites WHERE customer_id = $1 AND provider_id = $2', [

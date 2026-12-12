@@ -1,6 +1,5 @@
 'use strict';
 
-// توحيد شكل رقم الهاتف: يشيل المسافات والشرطات ويحول الأرقام العربية للإنجليزية
 function normalizePhone(input) {
   if (typeof input !== 'string') return '';
   const eastern = '٠١٢٣٤٥٦٧٨٩';

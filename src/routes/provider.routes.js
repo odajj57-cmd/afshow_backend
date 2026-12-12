@@ -22,15 +22,16 @@ const { idParam } = require('../validators/common');
 
 const router = express.Router();
 
-// عام: تسجيل مقدم خدمة جديد (multipart مع الملفات)
 router.post(
   '/apply',
-  upload.array('documents', config.uploadMaxFiles),
+  upload.fields([
+    { name: 'documents', maxCount: config.uploadMaxFiles },
+    { name: 'avatar', maxCount: 1 },
+  ]),
   validate(applySchema),
   asyncHandler(controller.apply)
 );
 
-// الباقي لمقدم الخدمة المسجل
 router.use(authenticate, requireRole('provider'));
 
 router.get('/status', asyncHandler(controller.myStatus));
@@ -38,10 +39,16 @@ router.get('/me', asyncHandler(controller.myProfile));
 router.patch('/me', validate(updateProfileSchema), asyncHandler(controller.updateProfile));
 
 router.get('/services', asyncHandler(controller.listServices));
-router.post('/services', validate(serviceSchema), asyncHandler(controller.createService));
+router.post(
+  '/services',
+  upload.single('image'),
+  validate(serviceSchema),
+  asyncHandler(controller.createService)
+);
 router.patch(
   '/services/:id',
   validate(idParam, 'params'),
+  upload.single('image'),
   validate(updateServiceSchema),
   asyncHandler(controller.updateService)
 );

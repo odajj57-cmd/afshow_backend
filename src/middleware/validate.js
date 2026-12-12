@@ -2,10 +2,6 @@
 
 const { badRequest } = require('../errors');
 
-/**
- * يتحقق من req.body أو req.query أو req.params بـ zod schema.
- * الأخطاء ترجع بشكل موحد: { error: { code, message, details: [{field, message}] } }
- */
 function validate(schema, source = 'body') {
   return (req, res, next) => {
     const result = schema.safeParse(req[source]);

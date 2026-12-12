@@ -6,27 +6,55 @@ const db = require('../db');
 const { signToken } = require('../utils/jwt');
 const serialize = require('../utils/serialize');
 const { conflict, notFound, badRequest } = require('../errors');
-const { fileRecord, removeUpload } = require('../middleware/upload');
+const { fileRecord, fileUrl, removeUpload } = require('../middleware/upload');
 const { normalizeTime } = require('../utils/time');
 
 const BCRYPT_ROUNDS = 10;
 
-// ===================== helpers =====================
+const CATEGORY_ALIASES = {
+  'حلاقة رجالي': 'حلاقة رجال',
+  'حلاقة رجال': 'حلاقة رجال',
+  'صالون نسائي': 'صالونات نسائية',
+  'صالونات نسائية': 'صالونات نسائية',
+  'خياطة وتعديلات': 'خياطين نساء',
+  'خياطين نساء': 'خياطين نساء',
+  'خياطين رجال': 'خياطين رجال',
+};
 
-// فئة الخدمة مفتوحة: لو مش موجودة بنعملها
-async function findOrCreateCategory(client, name) {
-  const clean = name.trim().replace(/\s+/g, ' ');
-  const existing = await client.query('SELECT id FROM categories WHERE lower(name) = lower($1)', [clean]);
-  if (existing.rowCount) return existing.rows[0].id;
+async function resolveCategoryId(client, { categoryId, categoryName }) {
+  if (categoryId !== undefined && categoryId !== null && categoryId !== '') {
+    const found = await client.query('SELECT id FROM categories WHERE id = $1', [Number(categoryId)]);
+    if (!found.rowCount) throw badRequest('CATEGORY_NOT_FOUND', 'القسم المختار مش موجود');
+    return found.rows[0].id;
+  }
 
-  const inserted = await client.query(
-    'INSERT INTO categories (name) VALUES ($1) ON CONFLICT DO NOTHING RETURNING id',
-    [clean]
+  const clean = String(categoryName || '').trim().replace(/\s+/g, ' ');
+  if (!clean) throw badRequest('CATEGORY_REQUIRED', 'اختار القسم الرئيسي');
+
+  const name = CATEGORY_ALIASES[clean] || clean;
+
+  const exact = await client.query(
+    'SELECT id FROM categories WHERE lower(btrim(name)) = lower($1) ORDER BY id LIMIT 1',
+    [name]
   );
-  if (inserted.rowCount) return inserted.rows[0].id;
+  if (exact.rowCount) return exact.rows[0].id;
 
-  const again = await client.query('SELECT id FROM categories WHERE lower(name) = lower($1)', [clean]);
-  return again.rows[0].id;
+  const keyword = /صالون/.test(name)
+    ? 'صالون'
+    : /حلاق/.test(name)
+      ? 'حلاق'
+      : /خياط/.test(name)
+        ? 'خياط'
+        : null;
+  if (keyword) {
+    const fuzzy = await client.query(
+      'SELECT id FROM categories WHERE name ILIKE $1 ORDER BY id LIMIT 1',
+      [`%${keyword}%`]
+    );
+    if (fuzzy.rowCount) return fuzzy.rows[0].id;
+  }
+
+  throw badRequest('CATEGORY_NOT_FOUND', 'القسم مش موجود. اختار قسم من القائمة');
 }
 
 function assertNoOverlap(hours) {
@@ -49,7 +77,8 @@ function assertNoOverlap(hours) {
 
 async function requireProvider(userId) {
   const { rows } = await db.query(
-    `SELECT p.*, c.name AS category_name, u.name AS owner_name, u.phone, u.email
+    `SELECT p.*, c.name AS category_name, u.name AS owner_name, u.phone, u.email,
+            ${serialize.AVATAR_SQL}
        FROM providers p
        LEFT JOIN categories c ON c.id = p.category_id
        JOIN users u ON u.id = p.user_id
@@ -72,12 +101,14 @@ async function loadOwnBooking(providerId, bookingId) {
   return rows[0];
 }
 
-// ===================== تسجيل مقدم خدمة =====================
-
-// POST /api/provider/apply
 async function apply(req, res) {
   const body = req.body;
-  const files = req.files || [];
+
+  const uploaded = req.files && !Array.isArray(req.files) ? req.files : {};
+  const files = uploaded.documents || (Array.isArray(req.files) ? req.files : []);
+  const avatarFile = (uploaded.avatar || [])[0] || null;
+  const allFiles = avatarFile ? [...files, avatarFile] : [...files];
+
   const docTypes = body.document_types || [];
   const hours = body.working_hours || [];
 
@@ -106,7 +137,10 @@ async function apply(req, res) {
       );
       const user = userInsert.rows[0];
 
-      const categoryId = await findOrCreateCategory(client, body.category);
+      const categoryId = await resolveCategoryId(client, {
+        categoryId: body.category_id,
+        categoryName: body.category,
+      });
 
       const providerInsert = await client.query(
         `INSERT INTO providers
@@ -142,6 +176,23 @@ async function apply(req, res) {
         );
       }
 
+      if (avatarFile) {
+        const avatarRecord = fileRecord(avatarFile, 'profile_photo');
+        await client.query(
+          `INSERT INTO provider_documents
+             (provider_id, doc_type, file_path, original_name, mime_type, size_bytes)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            provider.id,
+            avatarRecord.doc_type,
+            avatarRecord.file_path,
+            avatarRecord.original_name,
+            avatarRecord.mime_type,
+            avatarRecord.size_bytes,
+          ]
+        );
+      }
+
       for (const hour of hours) {
         await client.query(
           `INSERT INTO working_hours (provider_id, weekday, start_time, end_time)
@@ -155,8 +206,7 @@ async function apply(req, res) {
       return { user, provider };
     });
   } catch (err) {
-    // لو التسجيل فشل منمسحش الملفات اللي اترفعت
-    await Promise.all(files.map((file) => removeUpload(`/uploads/${file.filename}`)));
+    await Promise.all(allFiles.map((file) => removeUpload(`/uploads/${file.filename}`)));
     throw err;
   }
 
@@ -174,7 +224,6 @@ async function apply(req, res) {
   });
 }
 
-// GET /api/provider/status
 async function myStatus(req, res) {
   const provider = await requireProvider(req.user.id);
   res.json({
@@ -188,7 +237,6 @@ async function myStatus(req, res) {
   });
 }
 
-// GET /api/provider/me
 async function myProfile(req, res) {
   const provider = await requireProvider(req.user.id);
 
@@ -210,7 +258,6 @@ async function myProfile(req, res) {
   });
 }
 
-// PATCH /api/provider/me
 async function updateProfile(req, res) {
   const provider = await requireProvider(req.user.id);
   const body = req.body;
@@ -228,11 +275,13 @@ async function updateProfile(req, res) {
   if (body.address !== undefined) push('address', body.address);
   if (body.service_areas !== undefined) push('service_areas', body.service_areas);
 
-  const categoryId =
-    body.category !== undefined
-      ? await db.withTransaction((client) => findOrCreateCategory(client, body.category))
-      : null;
-  if (categoryId) push('category_id', categoryId);
+  if (body.category_id !== undefined || body.category !== undefined) {
+    const categoryId = await resolveCategoryId(db, {
+      categoryId: body.category_id,
+      categoryName: body.category,
+    });
+    push('category_id', categoryId);
+  }
 
   values.push(provider.id);
   await db.query(
@@ -244,9 +293,6 @@ async function updateProfile(req, res) {
   res.json({ data: { provider: serialize.providerSelf(updated) } });
 }
 
-// ===================== الخدمات =====================
-
-// GET /api/provider/services
 async function listServices(req, res) {
   const provider = await requireProvider(req.user.id);
   const { rows } = await db.query(
@@ -256,7 +302,6 @@ async function listServices(req, res) {
   res.json({ data: { services: rows.map(serialize.service) } });
 }
 
-// بيتأكد إن القسم الفرعي تابع لقسم مقدم الخدمة
 async function assertSubcategory(subcategoryId, categoryId) {
   if (!subcategoryId) return null;
   const { rowCount } = await db.query(
@@ -267,7 +312,6 @@ async function assertSubcategory(subcategoryId, categoryId) {
   return subcategoryId;
 }
 
-// POST /api/provider/services
 async function createService(req, res) {
   const provider = await requireProvider(req.user.id);
   const {
@@ -281,17 +325,25 @@ async function createService(req, res) {
 
   const subId = await assertSubcategory(subcategoryId, provider.category_id);
 
+  let serviceName = (name || '').trim();
+  if (!serviceName && subId) {
+    const sub = await db.query('SELECT name FROM subcategories WHERE id = $1', [subId]);
+    serviceName = (sub.rows[0] && sub.rows[0].name ? sub.rows[0].name : '').trim();
+  }
+  if (!serviceName) throw badRequest('NAME_REQUIRED', 'اسم الخدمة مطلوب');
+
+  const imagePath = req.file ? fileUrl(req.file) : null;
+
   const { rows } = await db.query(
-    `INSERT INTO services (provider_id, name, description, price, duration_minutes, is_active, subcategory_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
+    `INSERT INTO services (provider_id, name, description, price, duration_minutes, is_active, subcategory_id, image_path)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING *`,
-    [provider.id, name, description || null, price, duration, isActive, subId]
+    [provider.id, serviceName, description || null, price, duration, isActive, subId, imagePath]
   );
 
   res.status(201).json({ data: { service: serialize.service(rows[0]) } });
 }
 
-// PATCH /api/provider/services/:id
 async function updateService(req, res) {
   const provider = await requireProvider(req.user.id);
   const serviceId = Number(req.params.id);
@@ -316,6 +368,8 @@ async function updateService(req, res) {
     subcategory_id: 'subcategory_id',
   };
 
+  if (req.file) body.image_path = fileUrl(req.file);
+
   const updates = [];
   const values = [];
   for (const [key, column] of Object.entries(columns)) {
@@ -323,6 +377,11 @@ async function updateService(req, res) {
       values.push(body[key]);
       updates.push(`${column} = $${values.length}`);
     }
+  }
+
+  if (body.image_path !== undefined) {
+    values.push(body.image_path);
+    updates.push(`image_path = $${values.length}`);
   }
 
   values.push(serviceId, provider.id);
@@ -336,7 +395,6 @@ async function updateService(req, res) {
   res.json({ data: { service: serialize.service(rows[0]) } });
 }
 
-// DELETE /api/provider/services/:id
 async function deleteService(req, res) {
   const provider = await requireProvider(req.user.id);
   const serviceId = Number(req.params.id);
@@ -350,9 +408,6 @@ async function deleteService(req, res) {
   res.json({ data: { deleted: true, id: serviceId } });
 }
 
-// ===================== مواعيد العمل =====================
-
-// GET /api/provider/hours
 async function listHours(req, res) {
   const provider = await requireProvider(req.user.id);
   const { rows } = await db.query(
@@ -362,7 +417,6 @@ async function listHours(req, res) {
   res.json({ data: { working_hours: rows.map(serialize.workingHour) } });
 }
 
-// PUT /api/provider/hours  (بيستبدل المواعيد كلها)
 async function replaceHours(req, res) {
   const provider = await requireProvider(req.user.id);
   const hours = req.body.hours;
@@ -387,9 +441,6 @@ async function replaceHours(req, res) {
   res.json({ data: { working_hours: rows.map(serialize.workingHour) } });
 }
 
-// ===================== الطلبات =====================
-
-// GET /api/provider/requests
 async function listRequests(req, res) {
   const provider = await requireProvider(req.user.id);
   const { status, page, limit } = req.valid.query;
@@ -441,22 +492,18 @@ async function transitionBooking(req, res, { from, to, providerNote }) {
   res.json({ data: { booking: serialize.booking(updated) } });
 }
 
-// POST /api/provider/requests/:id/accept
 async function acceptRequest(req, res) {
   await transitionBooking(req, res, { from: ['pending'], to: 'accepted' });
 }
 
-// POST /api/provider/requests/:id/reject
 async function rejectRequest(req, res) {
   await transitionBooking(req, res, { from: ['pending'], to: 'rejected', providerNote: req.body.reason });
 }
 
-// POST /api/provider/requests/:id/complete
 async function completeRequest(req, res) {
   await transitionBooking(req, res, { from: ['accepted'], to: 'completed' });
 }
 
-// GET /api/provider/dashboard
 async function dashboard(req, res) {
   const provider = await requireProvider(req.user.id);
   const tz = require('../config').timezone;
@@ -507,9 +554,6 @@ async function dashboard(req, res) {
   });
 }
 
-// ===================== المستندات =====================
-
-// POST /api/provider/documents
 async function addDocuments(req, res) {
   const provider = await requireProvider(req.user.id);
   const files = req.files || [];
@@ -540,7 +584,6 @@ async function addDocuments(req, res) {
   res.status(201).json({ data: { documents: inserted.map(serialize.document) } });
 }
 
-// DELETE /api/provider/documents/:id
 async function deleteDocument(req, res) {
   const provider = await requireProvider(req.user.id);
   const documentId = Number(req.params.id);

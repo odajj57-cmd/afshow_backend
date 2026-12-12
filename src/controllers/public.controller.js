@@ -5,7 +5,6 @@ const config = require('../config');
 const serialize = require('../utils/serialize');
 const { notFound } = require('../errors');
 
-// GET /api/public/categories
 async function listCategories(req, res) {
   const { rows } = await db.query(
     `SELECT c.id, c.name,
@@ -18,7 +17,6 @@ async function listCategories(req, res) {
   res.json({ data: rows });
 }
 
-// GET /api/public/categories/:id/subcategories
 async function listSubcategories(req, res) {
   const categoryId = Number(req.params.id);
 
@@ -42,7 +40,6 @@ async function listSubcategories(req, res) {
   res.json({ data: rows });
 }
 
-// GET /api/public/providers
 async function listProviders(req, res) {
   const { q, category, subcategory, city, sort, page, limit } = req.valid.query;
 
@@ -76,7 +73,6 @@ async function listProviders(req, res) {
     if (!sub.rowCount) throw notFound('القسم الفرعي غير موجود', 'SUBCATEGORY_NOT_FOUND');
 
     if (sub.rows[0].is_general) {
-      // القسم الشامل = كل مقدمي الخدمة في القسم الكبير
       params.push(sub.rows[0].category_id);
       where.push(`p.category_id = $${params.length}`);
     } else {
@@ -109,9 +105,18 @@ async function listProviders(req, res) {
   const { rows } = await db.query(
     `SELECT p.id, p.business_name, p.category_id, c.name AS category_name, p.description, p.city,
             p.service_areas, p.rating_avg, p.rating_count, p.created_at,
-            (SELECT min(s.price) FROM services s WHERE s.provider_id = p.id AND s.is_active) AS price_from
+            u.name AS owner_name,
+            ${serialize.AVATAR_SQL},
+            (SELECT min(s.price) FROM services s WHERE s.provider_id = p.id AND s.is_active) AS price_from,
+            (SELECT sc.name
+               FROM services sv
+               JOIN subcategories sc ON sc.id = sv.subcategory_id
+              WHERE sv.provider_id = p.id AND sv.is_active
+              ORDER BY sv.price ASC
+              LIMIT 1) AS service_name
        FROM providers p
        LEFT JOIN categories c ON c.id = p.category_id
+       LEFT JOIN users u ON u.id = p.user_id
        ${whereSql}
       ORDER BY ${orderBy}
       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
@@ -127,9 +132,18 @@ async function listProviders(req, res) {
 async function findApprovedProvider(id) {
   const { rows } = await db.query(
     `SELECT p.id, p.business_name, p.category_id, c.name AS category_name, p.description, p.city,
-            p.address, p.service_areas, p.rating_avg, p.rating_count, p.status, p.created_at
+            p.address, p.service_areas, p.rating_avg, p.rating_count, p.status, p.created_at,
+            u.name AS owner_name, u.phone AS owner_phone,
+            ${serialize.AVATAR_SQL},
+            (SELECT sc.name
+               FROM services sv
+               JOIN subcategories sc ON sc.id = sv.subcategory_id
+              WHERE sv.provider_id = p.id AND sv.is_active
+              ORDER BY sv.price ASC
+              LIMIT 1) AS service_name
        FROM providers p
        LEFT JOIN categories c ON c.id = p.category_id
+       LEFT JOIN users u ON u.id = p.user_id
       WHERE p.id = $1`,
     [id]
   );
@@ -140,7 +154,6 @@ async function findApprovedProvider(id) {
   return provider;
 }
 
-// GET /api/public/providers/:id
 async function providerDetail(req, res) {
   const providerId = Number(req.params.id);
   const provider = await findApprovedProvider(providerId);
@@ -182,6 +195,8 @@ async function providerDetail(req, res) {
           ...provider,
           price_from: prices.length ? Math.min(...prices) : null,
         }),
+        phone: provider.owner_phone || null,
+        address: provider.address || null,
         is_favorite: isFavorite,
       },
       services: services.rows.map(serialize.service),
@@ -191,7 +206,6 @@ async function providerDetail(req, res) {
   });
 }
 
-// GET /api/public/providers/:id/reviews
 async function providerReviews(req, res) {
   const providerId = Number(req.params.id);
   await findApprovedProvider(providerId);
@@ -217,7 +231,6 @@ async function providerReviews(req, res) {
   });
 }
 
-// GET /api/public/providers/:id/availability?date=YYYY-MM-DD&service_id=1
 async function availability(req, res) {
   const providerId = Number(req.params.id);
   await findApprovedProvider(providerId);
@@ -244,21 +257,24 @@ async function availability(req, res) {
      slots AS (
        SELECT gs AS slot_ts
          FROM day_hours,
-              generate_series($2::date + day_hours.start_time,
-                              $2::date + day_hours.end_time - make_interval(mins => $3),
-                              interval '30 minutes') AS gs
+              generate_series(
+                ($2::date + day_hours.start_time) AT TIME ZONE $4,
+                (($2::date + day_hours.end_time) AT TIME ZONE $4) - make_interval(mins => $3),
+                interval '30 minutes'
+              ) AS gs
      )
-     SELECT to_char(s.slot_ts, 'HH24:MI') AS time,
-            (s.slot_ts AT TIME ZONE $4) AS starts_at,
+     SELECT to_char(s.slot_ts AT TIME ZONE $4, 'HH24:MI') AS time,
+            s.slot_ts AS starts_at,
             EXISTS (
               SELECT 1
                 FROM bookings b
                WHERE b.provider_id = $1
-                 AND b.scheduled_at = (s.slot_ts AT TIME ZONE $4)
                  AND b.status IN ('pending', 'accepted')
+                 AND b.scheduled_at < (s.slot_ts + make_interval(mins => $3))
+                 AND b.scheduled_at + make_interval(mins => b.duration_minutes) > s.slot_ts
             ) AS taken
        FROM slots s
-      WHERE (s.slot_ts AT TIME ZONE $4) > now()
+      WHERE s.slot_ts > now()
       ORDER BY s.slot_ts
       LIMIT 200`,
     [providerId, date, duration, config.timezone]

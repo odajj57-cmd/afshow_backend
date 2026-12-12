@@ -14,7 +14,6 @@ function send(res, status, code, message, details) {
   res.status(status).json(body);
 }
 
-// eslint-disable-next-line no-unused-vars
 function errorHandler(err, req, res, next) {
   if (res.headersSent) return next(err);
 
@@ -32,7 +31,6 @@ function errorHandler(err, req, res, next) {
     return send(res, 400, 'UPLOAD_ERROR', 'فشل رفع الملف');
   }
 
-  // أخطاء قاعدة البيانات
   if (err && typeof err.code === 'string') {
     const constraint = err.constraint || '';
     if (err.code === '23505') {

@@ -27,7 +27,6 @@ async function findProviderSummary(userId) {
   };
 }
 
-// POST /api/auth/register  (تسجيل عميل جديد)
 async function register(req, res) {
   const { name, phone, email, password } = req.body;
 
@@ -52,7 +51,6 @@ async function register(req, res) {
   res.status(201).json({ data: { token: signToken(user), user: serialize.user(user) } });
 }
 
-// POST /api/auth/login  (تسجيل الدخول برقم الهاتف)
 async function login(req, res) {
   const { phone, password } = req.body;
 
@@ -74,13 +72,11 @@ async function login(req, res) {
   res.json({ data: { token: signToken(user), user: serialize.user(user), provider } });
 }
 
-// GET /api/auth/me
 async function me(req, res) {
   const provider = req.user.role === 'provider' ? await findProviderSummary(req.user.id) : null;
   res.json({ data: { user: serialize.user(req.user), provider } });
 }
 
-// PATCH /api/auth/me
 async function updateMe(req, res) {
   const { name, email } = req.body;
   const updates = [];
@@ -113,7 +109,6 @@ async function updateMe(req, res) {
   res.json({ data: { user: serialize.user(rows[0]) } });
 }
 
-// POST /api/auth/change-password
 async function changePassword(req, res) {
   const { current_password: currentPassword, new_password: newPassword } = req.body;
 

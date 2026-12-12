@@ -20,7 +20,6 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(requestLogger);
 
-// الصور والمستندات المرفوعة
 app.use(
   '/uploads',
   express.static(config.uploadDir, {
@@ -30,7 +29,6 @@ app.use(
   })
 );
 
-// لوحة التحكم (صفحة واحدة، بدون أي build)
 app.use(
   '/admin',
   express.static(path.join(__dirname, '..', 'public', 'admin'), {
