@@ -206,6 +206,7 @@ async function apply(req, res) {
       return { user, provider };
     });
   } catch (err) {
+
     await Promise.all(allFiles.map((file) => removeUpload(`/uploads/${file.filename}`)));
     throw err;
   }

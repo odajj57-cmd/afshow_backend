@@ -73,6 +73,7 @@ async function listProviders(req, res) {
     if (!sub.rowCount) throw notFound('القسم الفرعي غير موجود', 'SUBCATEGORY_NOT_FOUND');
 
     if (sub.rows[0].is_general) {
+
       params.push(sub.rows[0].category_id);
       where.push(`p.category_id = $${params.length}`);
     } else {
@@ -125,6 +126,139 @@ async function listProviders(req, res) {
 
   res.json({
     data: rows.map(serialize.providerPublic),
+    meta: serialize.pagination({ page, limit, total: countResult.rows[0].total }),
+  });
+}
+
+const SERVICE_SELECT = `s.id, s.name, s.description, s.price, s.duration_minutes, s.image_path,
+            s.subcategory_id, s.created_at,
+            sc.name AS subcategory_name,
+            p.id AS provider_id, p.business_name, p.city, p.address,
+            p.rating_avg, p.rating_count,
+            c.name AS category_name,
+            u.name AS owner_name,
+            ${serialize.AVATAR_SQL}`;
+
+const SERVICE_FROM = `FROM services s
+       JOIN providers p ON p.id = s.provider_id
+       JOIN users u ON u.id = p.user_id
+       LEFT JOIN subcategories sc ON sc.id = s.subcategory_id
+       LEFT JOIN categories c ON c.id = p.category_id`;
+
+const DIACRITICS = '\u064B\u064C\u064D\u064E\u064F\u0650\u0651\u0652\u0640\u0670';
+const LETTERS_FROM = '\u0623\u0625\u0622\u0629\u0649\u0624\u0626';
+const LETTERS_TO = '\u0627\u0627\u0627\u0647\u064A\u0648\u064A';
+
+function serviceOrderBy(sort) {
+  return (
+    {
+      rating: 'p.rating_avg DESC, p.rating_count DESC, s.id DESC',
+      price_asc: 's.price ASC, s.id DESC',
+      price_desc: 's.price DESC, s.id DESC',
+      newest: 's.created_at DESC, s.id DESC',
+    }[sort || 'rating'] || 'p.rating_avg DESC, p.rating_count DESC, s.id DESC'
+  );
+}
+
+function normalizedSql(column) {
+  return `lower(translate(translate(coalesce(${column}, ''), '${DIACRITICS}', ''), '${LETTERS_FROM}', '${LETTERS_TO}'))`;
+}
+
+function normalizeArabic(value) {
+  return String(value || '')
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+    .replace(/[\u0623\u0625\u0622]/g, '\u0627')
+    .replace(/\u0629/g, '\u0647')
+    .replace(/\u0649/g, '\u064A')
+    .replace(/\u0624/g, '\u0648')
+    .replace(/\u0626/g, '\u064A')
+    .trim()
+    .toLowerCase();
+}
+
+async function listServices(req, res) {
+  const subcategoryId = Number(req.params.id);
+  const { sort, page, limit } = req.valid.query;
+
+  const sub = await db.query(
+    'SELECT id, category_id, is_general FROM subcategories WHERE id = $1 AND is_active',
+    [subcategoryId]
+  );
+  if (!sub.rowCount) throw notFound('القسم الفرعي غير موجود', 'SUBCATEGORY_NOT_FOUND');
+
+  const params = [];
+  const where = ['s.is_active', "p.status = 'approved'"];
+
+  if (sub.rows[0].is_general) {
+    params.push(sub.rows[0].category_id);
+    where.push(`p.category_id = $${params.length}`);
+  } else {
+    params.push(subcategoryId);
+    where.push(`s.subcategory_id = $${params.length}`);
+  }
+
+  const orderBy = serviceOrderBy(sort);
+  const whereSql = `WHERE ${where.join(' AND ')}`;
+
+  const countResult = await db.query(
+    `SELECT count(*) AS total ${SERVICE_FROM} ${whereSql}`,
+    params
+  );
+
+  const { rows } = await db.query(
+    `SELECT ${SERVICE_SELECT} ${SERVICE_FROM} ${whereSql}
+      ORDER BY ${orderBy}
+      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, limit, (page - 1) * limit]
+  );
+
+  res.json({
+    data: rows.map(serialize.servicePublic),
+    meta: serialize.pagination({ page, limit, total: countResult.rows[0].total }),
+  });
+}
+
+async function searchServices(req, res) {
+  const { q, sort, page, limit } = req.valid.query;
+  const needle = normalizeArabic(q);
+
+  if (!needle) {
+    res.json({
+      data: [],
+      meta: serialize.pagination({ page, limit, total: 0 }),
+    });
+    return;
+  }
+
+  const pattern = `%${needle.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+
+  const params = [pattern];
+  const where = [
+    's.is_active',
+    "p.status = 'approved'",
+    `(${normalizedSql('s.name')} LIKE $1
+      OR ${normalizedSql('s.description')} LIKE $1
+      OR ${normalizedSql('sc.name')} LIKE $1
+      OR ${normalizedSql('p.business_name')} LIKE $1)`,
+  ];
+
+  const whereSql = `WHERE ${where.join(' AND ')}`;
+  const orderBy = serviceOrderBy(sort);
+
+  const countResult = await db.query(
+    `SELECT count(*) AS total ${SERVICE_FROM} ${whereSql}`,
+    params
+  );
+
+  const { rows } = await db.query(
+    `SELECT ${SERVICE_SELECT} ${SERVICE_FROM} ${whereSql}
+      ORDER BY ${orderBy}
+      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, limit, (page - 1) * limit]
+  );
+
+  res.json({
+    data: rows.map(serialize.servicePublic),
     meta: serialize.pagination({ page, limit, total: countResult.rows[0].total }),
   });
 }
@@ -195,6 +329,7 @@ async function providerDetail(req, res) {
           ...provider,
           price_from: prices.length ? Math.min(...prices) : null,
         }),
+
         phone: provider.owner_phone || null,
         address: provider.address || null,
         is_favorite: isFavorite,
@@ -293,6 +428,8 @@ async function availability(req, res) {
 module.exports = {
   listCategories,
   listSubcategories,
+  listServices,
+  searchServices,
   listProviders,
   providerDetail,
   providerReviews,

@@ -5,9 +5,9 @@ const { shortTime } = require('./time');
 const AVATAR_SQL = `(SELECT d.file_path
             FROM provider_documents d
            WHERE d.provider_id = p.id
-             AND d.doc_type IN ('profile_photo', 'other')
+             AND d.doc_type = 'profile_photo'
              AND (d.mime_type LIKE 'image/%' OR d.file_path ~* '\\.(jpg|jpeg|png|webp|heic)$')
-           ORDER BY (d.doc_type = 'profile_photo') DESC, d.created_at ASC
+           ORDER BY d.created_at DESC
            LIMIT 1) AS avatar_path`;
 
 function user(row) {
@@ -46,6 +46,31 @@ function service(row) {
     is_active: row.is_active,
     subcategory_id: row.subcategory_id === undefined ? null : row.subcategory_id,
     created_at: row.created_at,
+  };
+}
+
+function servicePublic(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    price: row.price,
+    duration_minutes: row.duration_minutes,
+    image_url: row.image_path,
+    subcategory_id: row.subcategory_id === undefined ? null : row.subcategory_id,
+    subcategory: row.subcategory_name || null,
+    created_at: row.created_at,
+    provider: {
+      id: row.provider_id,
+      business_name: row.business_name,
+      owner_name: row.owner_name || null,
+      avatar_url: row.avatar_path || null,
+      category: row.category_name || null,
+      city: row.city,
+      address: row.address,
+      rating_avg: row.rating_avg,
+      rating_count: row.rating_count,
+    },
   };
 }
 
@@ -158,6 +183,7 @@ module.exports = {
   user,
   document,
   service,
+  servicePublic,
   workingHour,
   providerPublic,
   providerSelf,

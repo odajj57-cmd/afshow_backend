@@ -20,6 +20,7 @@ const ALLOWED_TYPES = {
 
 const storage = multer.diskStorage({
     destination: (req, file, cb) => cb(null, config.uploadDir),
+
     filename: (req, file, cb) => {
         const ext = ALLOWED_TYPES[file.mimetype] || path.extname(file.originalname).toLowerCase();
         const unique = `${Date.now().toString(36)}-${crypto.randomBytes(8).toString('hex')}`;
@@ -65,6 +66,7 @@ async function removeUpload(filePath) {
     try {
         await fs.promises.unlink(path.join(config.uploadDir, name));
     } catch {
+
     }
 }
 

@@ -10,6 +10,15 @@ const listProvidersQuerySchema = pagination.extend({
   sort: z.enum(['rating', 'price_asc', 'price_desc', 'newest']).optional(),
 });
 
+const listServicesQuerySchema = pagination.extend({
+  sort: z.enum(['rating', 'price_asc', 'price_desc', 'newest']).optional(),
+});
+
+const searchQuerySchema = pagination.extend({
+  q: z.string().trim().min(1, 'اكتب كلمة للبحث').max(80, 'كلمة البحث طويلة جداً'),
+  sort: z.enum(['rating', 'price_asc', 'price_desc', 'newest']).optional(),
+});
+
 const availabilityQuerySchema = z.object({
   date: z
     .string()
@@ -22,4 +31,10 @@ const providerIdParam = z.object({
   id: z.preprocess(numberLike, z.number().int().positive('معرّف غير صحيح')),
 });
 
-module.exports = { listProvidersQuerySchema, availabilityQuerySchema, providerIdParam };
+module.exports = {
+  listProvidersQuerySchema,
+  listServicesQuerySchema,
+  searchQuerySchema,
+  availabilityQuerySchema,
+  providerIdParam,
+};

@@ -1,4 +1,3 @@
-
 DROP TABLE IF EXISTS _cat_map;
 DROP TABLE IF EXISTS _cat_dupes;
 

@@ -4,6 +4,7 @@ const { Pool, types } = require('pg');
 const config = require('./config');
 
 types.setTypeParser(1700, (value) => (value === null ? null : Number.parseFloat(value)));
+
 types.setTypeParser(20, (value) => (value === null ? null : Number.parseInt(value, 10)));
 
 const pool = new Pool({

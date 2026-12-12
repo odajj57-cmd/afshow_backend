@@ -8,6 +8,8 @@ const { optionalAuth } = require('../middleware/auth');
 const controller = require('../controllers/public.controller');
 const {
   listProvidersQuerySchema,
+  listServicesQuerySchema,
+  searchQuerySchema,
   availabilityQuerySchema,
   providerIdParam,
 } = require('../validators/public.validator');
@@ -21,6 +23,19 @@ router.get(
   '/categories/:id/subcategories',
   validate(providerIdParam, 'params'),
   asyncHandler(controller.listSubcategories)
+);
+
+router.get(
+  '/search',
+  validate(searchQuerySchema, 'query'),
+  asyncHandler(controller.searchServices)
+);
+
+router.get(
+  '/subcategories/:id/services',
+  validate(providerIdParam, 'params'),
+  validate(listServicesQuerySchema, 'query'),
+  asyncHandler(controller.listServices)
 );
 
 router.get(

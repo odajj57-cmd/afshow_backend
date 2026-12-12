@@ -39,6 +39,7 @@ router.get('/me', asyncHandler(controller.myProfile));
 router.patch('/me', validate(updateProfileSchema), asyncHandler(controller.updateProfile));
 
 router.get('/services', asyncHandler(controller.listServices));
+
 router.post(
   '/services',
   upload.single('image'),

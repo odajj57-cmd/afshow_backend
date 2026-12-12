@@ -24,6 +24,7 @@ const applySchema = z
     email,
     password,
     business_name: z.string().trim().min(2, 'اسم النشاط مطلوب').max(120, 'اسم النشاط طويل جداً'),
+
     category_id: z.preprocess(numberLike, z.number().int().positive().optional()),
     category: z.string().trim().max(60, 'اسم الفئة طويل جداً').optional(),
     description: z.string().trim().max(2000, 'الوصف طويل جداً').optional(),
