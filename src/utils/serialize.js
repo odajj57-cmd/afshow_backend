@@ -153,6 +153,11 @@ function booking(row) {
     provider_note: row.provider_note,
     responded_at: row.responded_at,
     has_review: row.has_review === undefined ? undefined : row.has_review,
+    review_rating: row.review_rating === undefined || row.review_rating === null
+      ? null
+      : Number(row.review_rating),
+    review_comment: row.review_comment || null,
+    review_created_at: row.review_created_at || null,
     created_at: row.created_at,
   };
 }

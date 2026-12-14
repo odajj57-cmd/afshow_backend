@@ -8,9 +8,13 @@ const { badRequest, conflict, forbidden, notFound } = require('../errors');
 
 const BOOKING_SELECT = `
   SELECT b.*, p.business_name,
+         rv.rating AS review_rating,
+         rv.comment AS review_comment,
+         rv.created_at AS review_created_at,
          EXISTS (SELECT 1 FROM reviews r WHERE r.booking_id = b.id) AS has_review
     FROM bookings b
-    JOIN providers p ON p.id = b.provider_id`;
+    JOIN providers p ON p.id = b.provider_id
+    LEFT JOIN reviews rv ON rv.booking_id = b.id`;
 
 async function findBooking(bookingId) {
   const { rows } = await db.query(`${BOOKING_SELECT} WHERE b.id = $1`, [bookingId]);

@@ -9,6 +9,8 @@ const applicationsQuerySchema = pagination.extend({
 
 const bookingsQuerySchema = pagination.extend({
   status: z.enum(['pending', 'accepted', 'rejected', 'completed', 'cancelled']).optional(),
+  from: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'صيغة التاريخ غير صحيحة').optional(),
+  to: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'صيغة التاريخ غير صحيحة').optional(),
   provider_id: z.preprocess(numberLike, z.number().int().positive().optional()),
   customer_id: z.preprocess(numberLike, z.number().int().positive().optional()),
 });

@@ -34,7 +34,9 @@ async function listApplications(req, res) {
   const { rows } = await db.query(
     `SELECT p.*, c.name AS category_name, u.name AS owner_name, u.phone, u.email,
             ${serialize.AVATAR_SQL},
-            (SELECT count(*) FROM provider_documents d WHERE d.provider_id = p.id) AS documents_count
+            (SELECT count(*) FROM provider_documents d WHERE d.provider_id = p.id) AS documents_count,
+            (SELECT count(*) FROM services s WHERE s.provider_id = p.id) AS services_count,
+            (SELECT count(*) FROM services s WHERE s.provider_id = p.id AND s.is_active) AS active_services_count
        FROM providers p
        JOIN users u ON u.id = p.user_id
        LEFT JOIN categories c ON c.id = p.category_id
@@ -48,6 +50,8 @@ async function listApplications(req, res) {
     data: rows.map((row) => ({
       ...serialize.providerSelf(row),
       documents_count: row.documents_count,
+      services_count: Number(row.services_count || 0),
+      active_services_count: Number(row.active_services_count || 0),
     })),
     meta: serialize.pagination({ page, limit, total: countResult.rows[0].total }),
   });
@@ -122,7 +126,7 @@ async function rejectProvider(req, res) {
 }
 
 async function listBookings(req, res) {
-  const { status, provider_id: providerId, customer_id: customerId, page, limit } = req.valid.query;
+  const { status, provider_id: providerId, customer_id: customerId, from, to, page, limit } = req.valid.query;
 
   const params = [];
   const where = [];
@@ -138,6 +142,14 @@ async function listBookings(req, res) {
   if (customerId) {
     params.push(customerId);
     where.push(`b.customer_id = $${params.length}`);
+  }
+  if (from) {
+    params.push(from);
+    where.push(`b.scheduled_at::date >= $${params.length}::date`);
+  }
+  if (to) {
+    params.push(to);
+    where.push(`b.scheduled_at::date <= $${params.length}::date`);
   }
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
