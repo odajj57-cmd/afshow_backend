@@ -37,6 +37,14 @@ app.use(
   })
 );
 
+app.use(
+  '/admin_support',
+  express.static(path.join(__dirname, '..', 'public', 'admin_support'), {
+    index: 'index.html',
+    maxAge: 0,
+  })
+);
+
 app.get('/', (req, res) => {
   res.json({
     data: {

@@ -50,6 +50,9 @@ module.exports = {
   uploadMaxFiles: Number(env('UPLOAD_MAX_FILES', 10)),
   publicBaseUrl: env('PUBLIC_BASE_URL', '').replace(/\/+$/, ''),
   logRequests: env('LOG_REQUESTS', 'true') !== 'false',
+  google: {
+    clientId: env('GOOGLE_CLIENT_ID', 'CHANGE_ME.apps.googleusercontent.com'),
+  },
   admin: {
     phone: env('ADMIN_PHONE', '01000000000'),
     password: env('ADMIN_PASSWORD', 'Admin@12345'),

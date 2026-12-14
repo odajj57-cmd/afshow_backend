@@ -169,6 +169,46 @@ function review(row) {
   };
 }
 
+function notification(row) {
+  return {
+    id: row.id,
+    type: row.type,
+    title: row.title,
+    body: row.body || '',
+    data: row.data || {},
+    is_read: row.read_at !== null && row.read_at !== undefined,
+    read_at: row.read_at || null,
+    created_at: row.created_at,
+  };
+}
+
+function supportMessage(row) {
+  return {
+    id: row.id,
+    conversation_id: row.conversation_id,
+    sender_role: row.sender_role,
+    body: row.body,
+    is_read: row.read_at !== null && row.read_at !== undefined,
+    read_at: row.read_at || null,
+    created_at: row.created_at,
+  };
+}
+
+function supportConversation(row) {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    user_name: row.user_name || null,
+    user_phone: row.user_phone || null,
+    user_role: row.user_role || null,
+    last_message_at: row.last_message_at || null,
+    last_message: row.last_message_body === undefined ? undefined : row.last_message_body || null,
+    last_sender_role: row.last_sender_role || null,
+    unread: row.unread === undefined ? undefined : Number(row.unread),
+    created_at: row.created_at,
+  };
+}
+
 function pagination({ page, limit, total }) {
   return {
     page,
@@ -189,5 +229,8 @@ module.exports = {
   providerSelf,
   booking,
   review,
+  notification,
+  supportMessage,
+  supportConversation,
   pagination,
 };

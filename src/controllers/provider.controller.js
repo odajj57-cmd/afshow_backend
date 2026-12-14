@@ -5,6 +5,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { signToken } = require('../utils/jwt');
 const serialize = require('../utils/serialize');
+const { notifyUser } = require('../utils/notify');
 const { conflict, notFound, badRequest } = require('../errors');
 const { fileRecord, fileUrl, removeUpload } = require('../middleware/upload');
 const { normalizeTime } = require('../utils/time');
@@ -471,6 +472,34 @@ async function listRequests(req, res) {
   res.json({ data: rows.map(serialize.booking), meta: serialize.pagination({ page, limit, total }) });
 }
 
+function statusNotice(to, booking, providerNote) {
+  const service = booking.service_name || 'الخدمة';
+
+  if (to === 'accepted') {
+    return {
+      type: 'booking_accepted',
+      title: 'تم قبول حجزك',
+      body: 'مقدم الخدمة قبل حجزك على "' + service + '"',
+    };
+  }
+  if (to === 'rejected') {
+    const reason = providerNote ? ': ' + providerNote : '';
+    return {
+      type: 'booking_rejected',
+      title: 'الحجز اترفض',
+      body: 'حجزك على "' + service + '" اترفض' + reason,
+    };
+  }
+  if (to === 'completed') {
+    return {
+      type: 'booking_completed',
+      title: 'الحجز اتأكد كمنتهي',
+      body: 'الحجز على "' + service + '" خلص، تقدر تقيّم الخدمة دلوقتي',
+    };
+  }
+  return null;
+}
+
 async function transitionBooking(req, res, { from, to, providerNote }) {
   const provider = await requireProvider(req.user.id);
   const bookingId = Number(req.params.id);
@@ -481,13 +510,26 @@ async function transitionBooking(req, res, { from, to, providerNote }) {
     throw conflict('INVALID_STATUS', `مينفعش تنفّذ الإجراء ده والطلب في حالة "${booking.status}"`);
   }
 
-  await db.query(
-    `UPDATE bookings
-        SET status = $1, provider_note = COALESCE($2, provider_note),
-            responded_at = now(), updated_at = now()
-      WHERE id = $3 AND provider_id = $4`,
-    [to, providerNote ?? null, bookingId, provider.id]
-  );
+  await db.withTransaction(async (client) => {
+    await client.query(
+      `UPDATE bookings
+          SET status = $1, provider_note = COALESCE($2, provider_note),
+              responded_at = now(), updated_at = now()
+        WHERE id = $3 AND provider_id = $4`,
+      [to, providerNote ?? null, bookingId, provider.id]
+    );
+
+    const notice = statusNotice(to, booking, providerNote);
+    if (notice) {
+      await notifyUser(client, {
+        userId: booking.customer_id,
+        type: notice.type,
+        title: notice.title,
+        body: notice.body,
+        data: { booking_id: bookingId, provider_id: provider.id },
+      });
+    }
+  });
 
   const updated = await loadOwnBooking(provider.id, bookingId);
   res.json({ data: { booking: serialize.booking(updated) } });

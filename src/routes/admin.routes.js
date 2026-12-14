@@ -18,6 +18,8 @@ const router = express.Router();
 
 router.use(authenticate, requireRole('admin'));
 
+router.use('/support', require('./admin.support.routes'));
+
 router.get(
   '/providers',
   validate(applicationsQuerySchema, 'query'),

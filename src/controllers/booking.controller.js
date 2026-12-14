@@ -3,6 +3,7 @@
 const db = require('../db');
 const config = require('../config');
 const serialize = require('../utils/serialize');
+const { notifyUser } = require('../utils/notify');
 const { badRequest, conflict, forbidden, notFound } = require('../errors');
 
 const BOOKING_SELECT = `
@@ -41,9 +42,10 @@ async function createBooking(req, res) {
     notes,
   } = req.body;
 
-  const provider = await db.query('SELECT id, status, business_name FROM providers WHERE id = $1', [
-    providerId,
-  ]);
+  const provider = await db.query(
+    'SELECT id, user_id, status, business_name FROM providers WHERE id = $1',
+    [providerId]
+  );
   if (!provider.rowCount) throw notFound('مقدم الخدمة غير موجود', 'PROVIDER_NOT_FOUND');
   if (provider.rows[0].status !== 'approved') {
     throw badRequest('PROVIDER_NOT_APPROVED', 'مقدم الخدمة لسه مش متفعّل');
@@ -95,27 +97,45 @@ async function createBooking(req, res) {
     throw conflict('SLOT_TAKEN', 'الميعاد ده محجوز بالفعل، اختار ميعاد تاني');
   }
 
-  const { rows } = await db.query(
-    `INSERT INTO bookings
-       (customer_id, provider_id, service_id, service_name, price, duration_minutes,
-        scheduled_at, customer_name, customer_phone, notes)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-     RETURNING id`,
-    [
-      req.user.id,
-      providerId,
-      chosenService.id,
-      chosenService.name,
-      chosenService.price,
-      chosenService.duration_minutes,
-      when.toISOString(),
-      customerName || req.user.name,
-      customerPhone || req.user.phone,
-      notes || null,
-    ]
-  );
+  const bookingId = await db.withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `INSERT INTO bookings
+         (customer_id, provider_id, service_id, service_name, price, duration_minutes,
+          scheduled_at, customer_name, customer_phone, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING id`,
+      [
+        req.user.id,
+        providerId,
+        chosenService.id,
+        chosenService.name,
+        chosenService.price,
+        chosenService.duration_minutes,
+        when.toISOString(),
+        customerName || req.user.name,
+        customerPhone || req.user.phone,
+        notes || null,
+      ]
+    );
 
-  const booking = await findBooking(rows[0].id);
+    const created = rows[0];
+
+    await notifyUser(client, {
+      userId: provider.rows[0].user_id,
+      type: 'booking_created',
+      title: 'طلب حجز جديد',
+      body: `${customerName || req.user.name} طلب "${chosenService.name}"`,
+      data: {
+        booking_id: created.id,
+        provider_id: providerId,
+        service_id: chosenService.id,
+      },
+    });
+
+    return created.id;
+  });
+
+  const booking = await findBooking(bookingId);
   res.status(201).json({ data: { booking: serialize.booking(booking) } });
 }
 
@@ -163,10 +183,26 @@ async function cancelBooking(req, res) {
     throw badRequest('DATE_IN_PAST', 'مينفعش تلغي حجز وقته عدّى');
   }
 
-  await db.query(
-    `UPDATE bookings SET status = 'cancelled', updated_at = now() WHERE id = $1`,
-    [bookingId]
-  );
+  await db.withTransaction(async (client) => {
+    await client.query(
+      `UPDATE bookings SET status = 'cancelled', updated_at = now() WHERE id = $1`,
+      [bookingId]
+    );
+
+    const owner = await client.query('SELECT user_id FROM providers WHERE id = $1', [
+      booking.provider_id,
+    ]);
+
+    if (owner.rowCount) {
+      await notifyUser(client, {
+        userId: owner.rows[0].user_id,
+        type: 'booking_cancelled',
+        title: 'العميل لغى الحجز',
+        body: `الحجز على "${booking.service_name}" اتلغى من ${booking.customer_name}`,
+        data: { booking_id: bookingId, provider_id: booking.provider_id },
+      });
+    }
+  });
 
   const updated = await findBooking(bookingId);
   res.json({ data: { booking: serialize.booking(updated) } });

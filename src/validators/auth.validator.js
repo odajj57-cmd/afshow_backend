@@ -32,4 +32,8 @@ const changePasswordSchema = z.object({
   new_password: password,
 });
 
-module.exports = { registerSchema, loginSchema, updateMeSchema, changePasswordSchema };
+const googleSchema = z.object({
+  id_token: z.string().trim().min(20, 'رمز جوجل مطلوب'),
+});
+
+module.exports = { registerSchema, loginSchema, updateMeSchema, changePasswordSchema, googleSchema };

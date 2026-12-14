@@ -1,7 +1,10 @@
 'use strict';
 
+const crypto = require('crypto');
+
 const bcrypt = require('bcryptjs');
 
+const config = require('../config');
 const db = require('../db');
 const { signToken } = require('../utils/jwt');
 const serialize = require('../utils/serialize');
@@ -72,6 +75,85 @@ async function login(req, res) {
   res.json({ data: { token: signToken(user), user: serialize.user(user), provider } });
 }
 
+let googleClient = null;
+
+function getGoogleClient() {
+  if (!googleClient) {
+    const { OAuth2Client } = require('google-auth-library');
+    googleClient = new OAuth2Client(config.google.clientId);
+  }
+  return googleClient;
+}
+
+async function googleLogin(req, res) {
+  const idToken = req.body.id_token;
+
+  let payload;
+  try {
+    const ticket = await getGoogleClient().verifyIdToken({
+      idToken,
+      audience: config.google.clientId,
+    });
+    payload = ticket.getPayload();
+  } catch (error) {
+    throw unauthorized('تعذر التحقق من حساب جوجل، جرّب تاني', 'GOOGLE_TOKEN_INVALID');
+  }
+
+  const subject = payload && payload.sub;
+  const email = payload && payload.email;
+  const emailVerified = payload && payload.email_verified;
+
+  if (!subject || !email || !emailVerified) {
+    throw unauthorized('حساب جوجل مش موثّق، جرّب حساب تاني', 'GOOGLE_EMAIL_UNVERIFIED');
+  }
+
+  const bySubject = await db.query(
+    `SELECT id, role, name, phone, email, password_hash, is_active, google_subject
+       FROM users WHERE google_subject = $1`,
+    [subject]
+  );
+
+  let user = bySubject.rows[0];
+
+  if (!user) {
+    const byEmail = await db.query(
+      `SELECT id, role, name, phone, email, password_hash, is_active, google_subject
+         FROM users WHERE lower(email) = lower($1) ORDER BY id LIMIT 1`,
+      [email]
+    );
+    user = byEmail.rows[0];
+
+    if (user) {
+      if (user.google_subject && user.google_subject !== subject) {
+        throw conflict('EMAIL_TAKEN', 'البريد الإلكتروني مربوط بحساب جوجل تاني');
+      }
+      await db.query('UPDATE users SET google_subject = $1, updated_at = now() WHERE id = $2', [
+        subject,
+        user.id,
+      ]);
+      user.google_subject = subject;
+    }
+  }
+
+  if (!user) {
+    const name = (payload.name || email.split('@')[0] || 'عميل جديد').trim();
+    const passwordHash = await bcrypt.hash(crypto.randomUUID(), BCRYPT_ROUNDS);
+
+    const inserted = await db.query(
+      `INSERT INTO users (role, name, email, password_hash, google_subject)
+       VALUES ('customer', $1, $2, $3, $4)
+       RETURNING id, role, name, phone, email, is_active`,
+      [name, email, passwordHash, subject]
+    );
+    user = inserted.rows[0];
+  }
+
+  if (!user.is_active) throw forbidden('الحساب موقوف، تواصل مع الدعم', 'ACCOUNT_DISABLED');
+
+  const provider = user.role === 'provider' ? await findProviderSummary(user.id) : null;
+  res.json({ data: { token: signToken(user), user: serialize.user(user), provider } });
+}
+
 async function me(req, res) {
   const provider = req.user.role === 'provider' ? await findProviderSummary(req.user.id) : null;
   res.json({ data: { user: serialize.user(req.user), provider } });
@@ -127,4 +209,4 @@ async function changePassword(req, res) {
   res.json({ data: { message: 'تم تغيير كلمة المرور' } });
 }
 
-module.exports = { register, login, me, updateMe, changePassword };
+module.exports = { register, login, googleLogin, me, updateMe, changePassword };
