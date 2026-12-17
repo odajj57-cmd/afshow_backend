@@ -2,6 +2,7 @@
 
 const { z } = require('zod');
 const { normalizePhone } = require('../utils/phone');
+const { checkPassword, MIN_LENGTH, MAX_LENGTH } = require('../utils/passwordPolicy');
 const { arrayLike, jsonLike, booleanLike, numberLike } = require('../utils/parse');
 
 const phone = z
@@ -13,8 +14,28 @@ const phone = z
 
 const password = z
   .string()
-  .min(6, 'كلمة المرور 6 أحرف على الأقل')
-  .max(72, 'كلمة المرور طويلة جداً (72 حرف كحد أقصى)');
+  .min(MIN_LENGTH, `كلمة المرور ${MIN_LENGTH} أحرف على الأقل`)
+  .max(MAX_LENGTH, `كلمة المرور طويلة جداً (${MAX_LENGTH} حرف كحد أقصى)`);
+
+function withPasswordPolicy(schema, fields) {
+  const config = fields || {};
+  const passwordField = config.passwordField || 'password';
+  const phoneField = config.phoneField || 'phone';
+  const emailField = config.emailField || 'email';
+  return schema.superRefine((data, ctx) => {
+    const result = checkPassword(data[passwordField], {
+      phone: data[phoneField],
+      email: data[emailField],
+    });
+    if (!result.ok) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [passwordField],
+        message: result.message,
+      });
+    }
+  });
+}
 
 const email = z
   .string()
@@ -57,6 +78,7 @@ module.exports = {
   email,
   pagination,
   idParam,
+  withPasswordPolicy,
   workingHour,
   arrayLike,
   jsonLike,

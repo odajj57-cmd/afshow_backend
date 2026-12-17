@@ -6,6 +6,7 @@ const config = require('../config');
 const asyncHandler = require('../utils/asyncHandler');
 const { validate } = require('../middleware/validate');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { createRateLimiter } = require('../middleware/rateLimit');
 const { upload } = require('../middleware/upload');
 const controller = require('../controllers/provider.controller');
 const {
@@ -21,9 +22,11 @@ const {
 const { idParam } = require('../validators/common');
 
 const router = express.Router();
+const applyLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 5, scope: 'provider-apply' });
 
 router.post(
   '/apply',
+  applyLimiter,
   upload.fields([
     { name: 'documents', maxCount: config.uploadMaxFiles },
     { name: 'avatar', maxCount: 1 },

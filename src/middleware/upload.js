@@ -10,6 +10,14 @@ const { ApiError } = require('../errors');
 
 fs.mkdirSync(config.uploadDir, { recursive: true });
 
+const EXTENSIONS_BY_MIME = {
+    'image/jpeg': ['.jpg', '.jpeg'],
+    'image/png': ['.png'],
+    'image/webp': ['.webp'],
+    'image/heic': ['.heic'],
+    'application/pdf': ['.pdf'],
+};
+
 const ALLOWED_TYPES = {
     'image/jpeg': '.jpg',
     'image/png': '.png',
@@ -18,11 +26,18 @@ const ALLOWED_TYPES = {
     'application/pdf': '.pdf',
 };
 
+function extensionFor(file) {
+    const allowed = EXTENSIONS_BY_MIME[file.mimetype] || [];
+    const given = path.extname(file.originalname || '').toLowerCase();
+    if (allowed.includes(given)) return given;
+    return ALLOWED_TYPES[file.mimetype] || given;
+}
+
 const storage = multer.diskStorage({
     destination: (req, file, cb) => cb(null, config.uploadDir),
 
     filename: (req, file, cb) => {
-        const ext = ALLOWED_TYPES[file.mimetype] || path.extname(file.originalname).toLowerCase();
+        const ext = extensionFor(file);
         const unique = `${Date.now().toString(36)}-${crypto.randomBytes(8).toString('hex')}`;
         cb(null, `${unique}${ext}`);
     },
@@ -36,11 +51,28 @@ const upload = multer({
     },
 
     fileFilter: (req, file, cb) => {
-        const ext = path.extname(file.originalname || '').toLowerCase();
-        const byExt = ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.pdf'].includes(ext);
-        if (!ALLOWED_TYPES[file.mimetype] && !byExt) {
-            return cb(new ApiError(400, 'UNSUPPORTED_FILE', 'نوع الملف غير مدعوم. المسموح: صور JPG/PNG/WEBP أو PDF'));
+        const allowed = EXTENSIONS_BY_MIME[file.mimetype];
+        if (!allowed) {
+            return cb(
+                new ApiError(
+                    400,
+                    'UNSUPPORTED_FILE',
+                    'نوع الملف غير مدعوم. المسموح: صور JPG/PNG/WEBP/HEIC أو PDF'
+                )
+            );
         }
+
+        const ext = path.extname(file.originalname || '').toLowerCase();
+        if (!allowed.includes(ext)) {
+            return cb(
+                new ApiError(
+                    400,
+                    'FILE_TYPE_MISMATCH',
+                    'امتداد الملف لا يطابق نوعه الحقيقي. ارفع الملف بنوعه الصحيح'
+                )
+            );
+        }
+
         cb(null, true);
     },
 
@@ -70,4 +102,37 @@ async function removeUpload(filePath) {
     }
 }
 
-module.exports = { upload, fileUrl, fileRecord, removeUpload, ALLOWED_TYPES };
+function collectUploads(req) {
+    const files = [];
+    if (req.file) files.push(req.file);
+    if (Array.isArray(req.files)) {
+        files.push(...req.files);
+    } else if (req.files && typeof req.files === 'object') {
+        for (const list of Object.values(req.files)) {
+            if (Array.isArray(list)) files.push(...list);
+        }
+    }
+    return files.filter((file) => file && file.filename);
+}
+
+function cleanupUploadsOnError(req, res, next) {
+    res.on('finish', () => {
+        if (res.statusCode < 400) return;
+        const files = collectUploads(req);
+        for (const file of files) {
+            removeUpload(fileUrl(file));
+        }
+    });
+    next();
+}
+
+module.exports = {
+    upload,
+    fileUrl,
+    fileRecord,
+    removeUpload,
+    collectUploads,
+    cleanupUploadsOnError,
+    ALLOWED_TYPES,
+    EXTENSIONS_BY_MIME,
+};

@@ -94,5 +94,10 @@ router.patch(
   validate(userStatusSchema),
   asyncHandler(controller.setUserStatus)
 );
+router.post(
+  '/users/:id/unlock',
+  validate(idParam, 'params'),
+  asyncHandler(controller.unlockUser)
+);
 
 module.exports = router;

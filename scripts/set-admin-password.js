@@ -5,10 +5,9 @@ const bcrypt = require('bcryptjs');
 const config = require('../src/config');
 const db = require('../src/db');
 const { normalizePhone } = require('../src/utils/phone');
+const { checkPassword, MIN_LENGTH, MAX_LENGTH } = require('../src/utils/passwordPolicy');
 
 const BCRYPT_ROUNDS = 10;
-const MIN_LENGTH = 6;
-const MAX_LENGTH = 72;
 const USAGE = 'الاستخدام: node scripts/set-admin-password.js "كلمة السر الجديدة" [رقم موبايل المدير]';
 
 function fail(message) {
@@ -60,17 +59,15 @@ async function main() {
     fail('مفيش كلمة سر. اكتب كلمة السر الجديدة بعد اسم السكربت.\n' + USAGE);
     return;
   }
-  if (password.length < MIN_LENGTH) {
-    fail('كلمة السر قصيرة، لازم ' + MIN_LENGTH + ' حروف على الأقل');
-    return;
-  }
-  if (password.length > MAX_LENGTH) {
-    fail('كلمة السر طويلة، الحد الأقصى ' + MAX_LENGTH + ' حرف');
-    return;
-  }
-
   const admin = await pickAdmin(phoneArg);
   if (!admin) return;
+
+  const policy = checkPassword(password, { phone: admin.phone });
+  if (!policy.ok) {
+    fail('كلمة السر مرفوضة: ' + policy.message);
+    fail('الشروط: ' + MIN_LENGTH + ' أحرف على الأقل، حرف كبير، حرف صغير، رقم، ورمز خاص، ومن غير كلمات شائعة. الحد الأقصى ' + MAX_LENGTH + ' حرف.');
+    return;
+  }
 
   const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   await db.query('UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2', [

@@ -3,6 +3,7 @@
 const db = require('../db');
 const serialize = require('../utils/serialize');
 const { notFound, badRequest } = require('../errors');
+const { logAdminAction } = require('../utils/adminLog');
 
 async function settingsRow() {
   const { rows } = await db.query('SELECT * FROM platform_settings WHERE id = 1');
@@ -175,6 +176,14 @@ async function toggleService(req, res) {
     [id]
   );
   if (!rows[0]) throw notFound('الخدمة غير موجودة', 'SERVICE_NOT_FOUND');
+
+  await logAdminAction(req, {
+    action: 'service.toggle',
+    entity: 'service',
+    entityId: rows[0].id,
+    detail: { is_active: rows[0].is_active },
+  });
+
   res.json({ data: { id: rows[0].id, is_active: rows[0].is_active } });
 }
 
@@ -206,6 +215,14 @@ async function createCategory(req, res) {
     `INSERT INTO categories (name) VALUES ($1) RETURNING id, name`,
     [req.body.name]
   );
+
+  await logAdminAction(req, {
+    action: 'category.create',
+    entity: 'category',
+    entityId: rows[0].id,
+    detail: { name: rows[0].name },
+  });
+
   res.status(201).json({ data: { id: rows[0].id, name: rows[0].name, is_active: true, services_count: 0, avg_price: 0 } });
 }
 
@@ -216,6 +233,14 @@ async function toggleCategory(req, res) {
     [id]
   );
   if (!rows[0]) throw notFound('القسم غير موجود', 'CATEGORY_NOT_FOUND');
+
+  await logAdminAction(req, {
+    action: 'category.toggle',
+    entity: 'category',
+    entityId: rows[0].id,
+    detail: { is_active: rows[0].is_active },
+  });
+
   res.json({ data: { id: rows[0].id, is_active: rows[0].is_active } });
 }
 
@@ -341,6 +366,14 @@ async function approveTransfer(req, res) {
     [id]
   );
   if (!rows[0]) throw notFound('طلب التحويل غير موجود أو تم اعتماده بالفعل', 'TRANSFER_NOT_PENDING');
+
+  await logAdminAction(req, {
+    action: 'transfer.approve',
+    entity: 'payout_transfer',
+    entityId: rows[0].id,
+    detail: { status: 'completed' },
+  });
+
   res.json({ data: { id: rows[0].id, status: 'completed' } });
 }
 
@@ -406,6 +439,20 @@ async function updateSettings(req, res) {
       b.notify_messages,
     ]
   );
+  await logAdminAction(req, {
+    action: 'settings.update',
+    entity: 'platform_settings',
+    entityId: 1,
+    detail: {
+      commission_percent: b.commission_percent,
+      maintenance_mode: b.maintenance_mode,
+      payments_cards: b.payments_cards,
+      payments_mada: b.payments_mada,
+      payments_apple_pay: b.payments_apple_pay,
+      payments_cash: b.payments_cash,
+    },
+  });
+
   res.json({ data: { updated_at: rows[0].updated_at } });
 }
 
@@ -458,6 +505,14 @@ async function updatePayout(req, res) {
     [body.account_holder || '', body.bank_name || '', body.iban || '']
   );
   const row = rows[0];
+
+  await logAdminAction(req, {
+    action: 'payout.update',
+    entity: 'payout_account',
+    entityId: 1,
+    detail: { account_holder: row.account_holder, bank_name: row.bank_name, iban_tail: String(row.iban || '').slice(-4) },
+  });
+
   res.json({
     data: {
       account_holder: row.account_holder,
@@ -490,6 +545,13 @@ async function requestTransfer(req, res) {
     'UPDATE platform_payout_account SET balance = balance - $1, updated_at = now() WHERE id = 1',
     [amount]
   );
+
+  await logAdminAction(req, {
+    action: 'transfer.request',
+    entity: 'payout_transfer',
+    entityId: created.rows[0].id,
+    detail: { amount: Number(created.rows[0].amount), note: note || null },
+  });
 
   res.status(201).json({
     data: {

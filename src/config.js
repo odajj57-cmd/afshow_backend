@@ -50,8 +50,34 @@ module.exports = {
   uploadMaxFiles: Number(env('UPLOAD_MAX_FILES', 10)),
   publicBaseUrl: env('PUBLIC_BASE_URL', '').replace(/\/+$/, ''),
   logRequests: env('LOG_REQUESTS', 'true') !== 'false',
+  otp: {
+    ttlSeconds: Number(env('OTP_TTL_SECONDS', 300)),
+    maxAttempts: Number(env('OTP_MAX_ATTEMPTS', 5)),
+    length: 6,
+    cooldownSeconds: Number(env('OTP_COOLDOWN_SECONDS', 60)),
+    maxPerPhonePerHour: Number(env('OTP_MAX_PER_PHONE_HOUR', 5)),
+    maxPerIpPerHour: Number(env('OTP_MAX_PER_IP_HOUR', 20)),
+    pepper: env('OTP_PEPPER', jwtSecret),
+    devShowCode: String(env('DEV_SHOW_OTP', 'false')).toLowerCase() === 'true' && nodeEnv !== 'production',
+  },
   google: {
     clientId: env('GOOGLE_CLIENT_ID', 'CHANGE_ME.apps.googleusercontent.com'),
+  },
+  corsOrigins: (() => {
+    const raw = env('CORS_ORIGINS', '');
+    const list = raw
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const base = env('PUBLIC_BASE_URL', '').replace(/\/+$/, '');
+    if (base && !list.includes(base)) list.push(base);
+    return list;
+  })(),
+  securityContact: env('SECURITY_CONTACT', 'mailto:security@afshow.app'),
+  lockout: {
+    maxFailures: Number(env('LOGIN_MAX_FAILURES', 10)),
+    windowMinutes: Number(env('LOGIN_FAILURE_WINDOW_MINUTES', 15)),
+    lockMinutes: Number(env('LOGIN_LOCK_MINUTES', 15)),
   },
   admin: {
     phone: env('ADMIN_PHONE', '01000000000'),

@@ -3,6 +3,7 @@
 const db = require('../db');
 const serialize = require('../utils/serialize');
 const { notFound, ApiError } = require('../errors');
+const { logAdminAction } = require('../utils/adminLog');
 
 async function listApplications(req, res) {
   const { status, q, page, limit } = req.valid.query;
@@ -104,6 +105,14 @@ async function decide(req, res, status, reason) {
   );
 
   const provider = updated.rows[0];
+
+  await logAdminAction(req, {
+    action: status === 'approved' ? 'provider.approve' : 'provider.reject',
+    entity: 'provider',
+    entityId: providerId,
+    detail: { status, reason: reason || null, business_name: provider.business_name },
+  });
+
   res.json({
     data: {
       provider: {
@@ -220,6 +229,13 @@ async function setUserStatus(req, res) {
   );
   if (!rows[0]) throw notFound('المستخدم غير موجود', 'USER_NOT_FOUND');
 
+  await logAdminAction(req, {
+    action: isActive ? 'user.activate' : 'user.deactivate',
+    entity: 'user',
+    entityId: userId,
+    detail: { is_active: isActive, phone: rows[0].phone, role: rows[0].role },
+  });
+
   res.json({ data: { user: { ...serialize.user(rows[0]), is_active: rows[0].is_active } } });
 }
 
@@ -245,7 +261,36 @@ async function deleteUser(req, res) {
 
   await db.query('DELETE FROM users WHERE id = $1', [userId]);
 
+  await logAdminAction(req, {
+    action: 'user.delete',
+    entity: 'user',
+    entityId: userId,
+    detail: { role: rows[0].role },
+  });
+
   res.json({ data: { id: userId, deleted: true } });
+}
+
+async function unlockUser(req, res) {
+  const userId = Number(req.params.id);
+
+  const { rows } = await db.query(
+    `UPDATE users
+        SET locked_until = NULL, failed_login_count = 0, last_failed_login_at = NULL, updated_at = now()
+      WHERE id = $1
+      RETURNING id, role, name, phone, email, is_active`,
+    [userId]
+  );
+  if (!rows[0]) throw notFound('المستخدم غير موجود', 'USER_NOT_FOUND');
+
+  await logAdminAction(req, {
+    action: 'user.unlock',
+    entity: 'user',
+    entityId: userId,
+    detail: { phone: rows[0].phone, role: rows[0].role },
+  });
+
+  res.json({ data: { user: { ...serialize.user(rows[0]), is_active: rows[0].is_active }, unlocked: true } });
 }
 
 module.exports = {
@@ -258,4 +303,5 @@ module.exports = {
   listUsers,
   setUserStatus,
   deleteUser,
+  unlockUser,
 };

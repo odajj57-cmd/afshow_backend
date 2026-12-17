@@ -1,6 +1,6 @@
 'use strict';
 
-const { z, phone, password, email, workingHour, arrayLike, jsonLike, booleanLike, numberLike } = require('./common');
+const { z, phone, password, email, workingHour, arrayLike, jsonLike, booleanLike, numberLike, withPasswordPolicy } = require('./common');
 
 const DOC_TYPES = [
   'id_card',
@@ -17,7 +17,7 @@ const documentTypes = z.preprocess(
   z.array(z.enum(DOC_TYPES, 'نوع المستند غير معروف')).max(10).optional()
 );
 
-const applySchema = z
+const applySchema = withPasswordPolicy(z
   .object({
     name: z.string().trim().min(2, 'اسم المسؤول مطلوب').max(80, 'الاسم طويل جداً'),
     phone,
@@ -40,7 +40,7 @@ const applySchema = z
   .refine((data) => data.category_id !== undefined || (data.category || '').trim().length >= 2, {
     message: 'اختار القسم الرئيسي',
     path: ['category_id'],
-  });
+  }));
 
 const updateProfileSchema = z
   .object({

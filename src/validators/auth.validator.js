@@ -1,13 +1,15 @@
 'use strict';
 
-const { z, phone, password, email } = require('./common');
+const { z, phone, password, email, withPasswordPolicy } = require('./common');
 
-const registerSchema = z.object({
-  name: z.string().trim().min(2, 'الاسم مطلوب (حرفين على الأقل)').max(80, 'الاسم طويل جداً'),
-  phone,
-  email,
-  password,
-});
+const registerSchema = withPasswordPolicy(
+  z.object({
+    name: z.string().trim().min(2, 'الاسم مطلوب (حرفين على الأقل)').max(80, 'الاسم طويل جداً'),
+    phone,
+    email,
+    password,
+  })
+);
 
 const loginSchema = z.object({
   phone: z
@@ -27,13 +29,46 @@ const updateMeSchema = z
     message: 'مفيش بيانات للتحديث',
   });
 
-const changePasswordSchema = z.object({
-  current_password: z.string().min(1, 'كلمة المرور الحالية مطلوبة'),
-  new_password: password,
-});
+const changePasswordSchema = withPasswordPolicy(
+  z.object({
+    current_password: z.string().min(1, 'كلمة المرور الحالية مطلوبة'),
+    new_password: password,
+  }),
+  { passwordField: 'new_password', phoneField: '__phone', emailField: '__email' }
+);
 
 const googleSchema = z.object({
   id_token: z.string().trim().min(20, 'رمز جوجل مطلوب'),
 });
 
-module.exports = { registerSchema, loginSchema, updateMeSchema, changePasswordSchema, googleSchema };
+const otpRequestSchema = z.object({
+  phone: z
+    .string()
+    .trim()
+    .min(6, 'رقم الهاتف مطلوب')
+    .transform((value) => value.replace(/[\s\-()]/g, '')),
+  purpose: z.enum(['login', 'register']).default('login'),
+});
+
+const otpVerifySchema = z.object({
+  phone: z
+    .string()
+    .trim()
+    .min(6, 'رقم الهاتف مطلوب')
+    .transform((value) => value.replace(/[\s\-()]/g, '')),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'الكود 6 أرقام'),
+  purpose: z.enum(['login', 'register']).default('login'),
+});
+
+module.exports = {
+  registerSchema,
+  loginSchema,
+  updateMeSchema,
+  changePasswordSchema,
+  googleSchema,
+  otpRequestSchema,
+  otpVerifySchema,
+};
