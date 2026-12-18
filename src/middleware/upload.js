@@ -26,11 +26,30 @@ const ALLOWED_TYPES = {
     'application/pdf': '.pdf',
 };
 
+const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.pdf'];
+
+const MIME_ALIASES = {
+    'image/jpg': 'image/jpeg',
+    'image/pjpeg': 'image/jpeg',
+    'image/x-png': 'image/png',
+    'image/x-webp': 'image/webp',
+    'image/heif': 'image/heic',
+    'image/heif-sequence': 'image/heic',
+    'application/x-pdf': 'application/pdf',
+};
+
+const GENERIC_MIMES = ['application/octet-stream', 'binary/octet-stream', ''];
+
+function canonicalMime(value) {
+    const raw = String(value || '').toLowerCase().split(';')[0].trim();
+    return MIME_ALIASES[raw] || raw;
+}
+
 function extensionFor(file) {
-    const allowed = EXTENSIONS_BY_MIME[file.mimetype] || [];
     const given = path.extname(file.originalname || '').toLowerCase();
-    if (allowed.includes(given)) return given;
-    return ALLOWED_TYPES[file.mimetype] || given;
+    if (ALLOWED_EXTENSIONS.includes(given)) return given;
+    const canonical = canonicalMime(file.mimetype);
+    return ALLOWED_TYPES[canonical] || given;
 }
 
 const storage = multer.diskStorage({
@@ -51,24 +70,29 @@ const upload = multer({
     },
 
     fileFilter: (req, file, cb) => {
-        const allowed = EXTENSIONS_BY_MIME[file.mimetype];
-        if (!allowed) {
+        const ext = path.extname(file.originalname || '').toLowerCase();
+        if (!ALLOWED_EXTENSIONS.includes(ext)) {
             return cb(
                 new ApiError(
                     400,
                     'UNSUPPORTED_FILE',
-                    'نوع الملف غير مدعوم. المسموح: صور JPG/PNG/WEBP/HEIC أو PDF'
+                    'امتداد الملف غير مدعوم. المسموح: jpg, jpeg, png, webp, heic, pdf'
                 )
             );
         }
 
-        const ext = path.extname(file.originalname || '').toLowerCase();
-        if (!allowed.includes(ext)) {
+        const mime = canonicalMime(file.mimetype);
+        if (GENERIC_MIMES.includes(mime)) {
+            return cb(null, true);
+        }
+
+        const valid = EXTENSIONS_BY_MIME[mime];
+        if (!valid || !valid.includes(ext)) {
             return cb(
                 new ApiError(
                     400,
                     'FILE_TYPE_MISMATCH',
-                    'امتداد الملف لا يطابق نوعه الحقيقي. ارفع الملف بنوعه الصحيح'
+                    'نوع الملف لا يطابق امتداده. ارفع الصورة أو الملف بنوعه الصحيح'
                 )
             );
         }
@@ -134,5 +158,7 @@ module.exports = {
     collectUploads,
     cleanupUploadsOnError,
     ALLOWED_TYPES,
+    ALLOWED_EXTENSIONS,
     EXTENSIONS_BY_MIME,
+    canonicalMime,
 };
