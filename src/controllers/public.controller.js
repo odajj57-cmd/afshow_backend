@@ -105,7 +105,7 @@ async function listProviders(req, res) {
 
   const { rows } = await db.query(
     `SELECT p.id, p.business_name, p.category_id, c.name AS category_name, p.description, p.city,
-            p.service_areas, p.rating_avg, p.rating_count, p.created_at,
+            p.service_areas, p.latitude, p.longitude, p.rating_avg, p.rating_count, p.created_at,
             u.name AS owner_name,
             ${serialize.AVATAR_SQL},
             (SELECT min(s.price) FROM services s WHERE s.provider_id = p.id AND s.is_active) AS price_from,
@@ -134,6 +134,7 @@ const SERVICE_SELECT = `s.id, s.name, s.description, s.price, s.duration_minutes
             s.subcategory_id, s.created_at,
             sc.name AS subcategory_name,
             p.id AS provider_id, p.business_name, p.city, p.address,
+            p.latitude, p.longitude,
             p.rating_avg, p.rating_count,
             c.name AS category_name,
             u.name AS owner_name,
@@ -266,7 +267,8 @@ async function searchServices(req, res) {
 async function findApprovedProvider(id) {
   const { rows } = await db.query(
     `SELECT p.id, p.business_name, p.category_id, c.name AS category_name, p.description, p.city,
-            p.address, p.service_areas, p.rating_avg, p.rating_count, p.status, p.created_at,
+            p.address, p.service_areas, p.latitude, p.longitude, p.rating_avg, p.rating_count,
+            p.status, p.created_at,
             u.name AS owner_name, u.phone AS owner_phone,
             ${serialize.AVATAR_SQL},
             (SELECT sc.name

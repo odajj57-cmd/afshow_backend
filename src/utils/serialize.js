@@ -10,6 +10,12 @@ const AVATAR_SQL = `(SELECT d.file_path
            ORDER BY d.created_at DESC
            LIMIT 1) AS avatar_path`;
 
+function coord(value) {
+  if (value === null || value === undefined) return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
 function user(row) {
   if (!row) return null;
   return {
@@ -68,6 +74,8 @@ function servicePublic(row) {
       category: row.category_name || null,
       city: row.city,
       address: row.address,
+      latitude: coord(row.latitude),
+      longitude: coord(row.longitude),
       rating_avg: row.rating_avg,
       rating_count: row.rating_count,
     },
@@ -95,6 +103,8 @@ function providerPublic(row) {
     description: row.description,
     city: row.city,
     service_areas: row.service_areas || [],
+    latitude: coord(row.latitude),
+    longitude: coord(row.longitude),
     rating_avg: row.rating_avg,
     rating_count: row.rating_count,
     price_from: row.price_from === undefined ? null : row.price_from,
@@ -116,6 +126,8 @@ function providerSelf(row) {
     city: row.city,
     address: row.address,
     service_areas: row.service_areas || [],
+    latitude: coord(row.latitude),
+    longitude: coord(row.longitude),
     status: row.status,
     rejection_reason: row.rejection_reason,
     reviewed_at: row.reviewed_at,

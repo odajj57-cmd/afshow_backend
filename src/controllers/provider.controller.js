@@ -145,8 +145,9 @@ async function apply(req, res) {
 
       const providerInsert = await client.query(
         `INSERT INTO providers
-           (user_id, business_name, category_id, description, city, address, service_areas, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
+           (user_id, business_name, category_id, description, city, address, service_areas,
+            latitude, longitude, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending')
          RETURNING *`,
         [
           user.id,
@@ -156,6 +157,8 @@ async function apply(req, res) {
           body.city || null,
           body.address || null,
           body.service_areas,
+          body.latitude === undefined ? null : body.latitude,
+          body.longitude === undefined ? null : body.longitude,
         ]
       );
       const provider = providerInsert.rows[0];
@@ -276,6 +279,8 @@ async function updateProfile(req, res) {
   if (body.city !== undefined) push('city', body.city);
   if (body.address !== undefined) push('address', body.address);
   if (body.service_areas !== undefined) push('service_areas', body.service_areas);
+  if (body.latitude !== undefined) push('latitude', body.latitude);
+  if (body.longitude !== undefined) push('longitude', body.longitude);
 
   if (body.category_id !== undefined || body.category !== undefined) {
     const categoryId = await resolveCategoryId(db, {

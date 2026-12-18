@@ -34,6 +34,9 @@ const applySchema = withPasswordPolicy(z
       arrayLike,
       z.array(z.string().trim().min(1)).max(20, 'الحد الأقصى 20 منطقة').default([])
     ),
+    latitude: z.preprocess(numberLike, z.number().min(-90, 'خط العرض غير صحيح').max(90, 'خط العرض غير صحيح').nullable().optional()),
+    longitude: z.preprocess(numberLike, z.number().min(-180, 'خط الطول غير صحيح').max(180, 'خط الطول غير صحيح').nullable().optional()),
+
     working_hours: z.preprocess(jsonLike, z.array(workingHour).max(30, 'عدد المواعيد كبير').default([])),
     document_types: documentTypes,
   })
@@ -51,6 +54,8 @@ const updateProfileSchema = z
     city: z.string().trim().max(80).optional(),
     address: z.string().trim().max(200).optional(),
     service_areas: z.preprocess(arrayLike, z.array(z.string().trim().min(1)).max(20).optional()),
+    latitude: z.preprocess(numberLike, z.number().min(-90, 'خط العرض غير صحيح').max(90, 'خط العرض غير صحيح').nullable().optional()),
+    longitude: z.preprocess(numberLike, z.number().min(-180, 'خط الطول غير صحيح').max(180, 'خط الطول غير صحيح').nullable().optional()),
   })
   .refine((data) => Object.values(data).some((value) => value !== undefined), {
     message: 'مفيش بيانات للتحديث',

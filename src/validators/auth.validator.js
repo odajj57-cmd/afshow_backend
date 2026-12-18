@@ -20,10 +20,19 @@ const loginSchema = z.object({
   password: z.string().min(1, 'كلمة المرور مطلوبة'),
 });
 
+const optionalEmail = z
+  .string()
+  .trim()
+  .email('البريد الإلكتروني غير صحيح')
+  .max(120)
+  .optional()
+  .or(z.literal(''))
+  .transform((value) => (value === undefined ? undefined : value ? value : null));
+
 const updateMeSchema = z
   .object({
     name: z.string().trim().min(2, 'الاسم مطلوب (حرفين على الأقل)').max(80).optional(),
-    email,
+    email: optionalEmail,
   })
   .refine((data) => data.name !== undefined || data.email !== undefined, {
     message: 'مفيش بيانات للتحديث',
