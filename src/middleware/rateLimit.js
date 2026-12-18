@@ -4,18 +4,25 @@ const db = require('../db');
 const { ApiError } = require('../errors');
 const { normalizePhone } = require('../utils/phone');
 
-function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 20, scope = 'auth' } = {}) {
+function waitMessage(seconds) {
+  if (seconds <= 90) return `محاولات كثيرة، حاول تاني بعد ${seconds} ثانية`;
+  const minutes = Math.ceil(seconds / 60);
+  return `محاولات كثيرة، حاول تاني بعد ${minutes} دقيقة`;
+}
+
+function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 20, phoneMax = null, scope = 'auth' } = {}) {
   const memory = new Map();
 
   function bumpMemory(key) {
     const now = Date.now();
     const entry = memory.get(key);
     if (!entry || entry.resetAt <= now) {
-      memory.set(key, { count: 1, resetAt: now + windowMs });
-      return 1;
+      const fresh = { count: 1, resetAt: now + windowMs };
+      memory.set(key, fresh);
+      return { hits: 1, resetAt: fresh.resetAt };
     }
     entry.count += 1;
-    return entry.count;
+    return { hits: entry.count, resetAt: entry.resetAt };
   }
 
   async function prune() {
@@ -41,36 +48,50 @@ function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 20, scope = 'auth'
                        WHEN auth_throttle.window_start < now() - ($2 * interval '1 second') THEN now()
                        ELSE auth_throttle.window_start
                      END
-       RETURNING hits`,
+       RETURNING hits, window_start`,
       [key, seconds]
     );
-    return Number(rows[0].hits);
+    const row = rows[0];
+    return {
+      hits: Number(row.hits),
+      resetAt: new Date(row.window_start).getTime() + windowMs,
+    };
+  }
+
+  async function bumpSafe(key) {
+    try {
+      return await bump(key);
+    } catch (error) {
+      return bumpMemory(key);
+    }
   }
 
   return async function rateLimiter(req, res, next) {
     const raw = req.body && req.body.phone ? String(req.body.phone) : '';
     const phone = raw ? normalizePhone(raw) : '';
     const ip = req.ip || 'unknown';
-    const key = phone ? `${scope}:phone:${phone}` : `${scope}:ip:${ip}`;
+
+    const checks = [];
+    if (phoneMax != null) {
+      checks.push({ key: `${scope}:ip:${ip}`, max });
+      if (phone) checks.push({ key: `${scope}:phone:${phone}`, max: phoneMax });
+    } else {
+      checks.push({ key: phone ? `${scope}:phone:${phone}` : `${scope}:ip:${ip}`, max });
+    }
 
     prune();
 
-    let hits;
-    try {
-      hits = await bump(key);
-    } catch (error) {
-      hits = bumpMemory(key);
-    }
-
-    if (hits > max) {
-      const minutes = Math.max(1, Math.ceil(windowMs / 60000));
-      return next(
-        new ApiError(429, 'TOO_MANY_ATTEMPTS', `محاولات كثيرة، حاول تاني بعد ${minutes} دقيقة`)
-      );
+    for (const check of checks) {
+      const { hits, resetAt } = await bumpSafe(check.key);
+      if (hits > check.max) {
+        const seconds = Math.max(1, Math.ceil((resetAt - Date.now()) / 1000));
+        res.setHeader('Retry-After', String(seconds));
+        return next(new ApiError(429, 'TOO_MANY_ATTEMPTS', waitMessage(seconds)));
+      }
     }
 
     next();
   };
 }
 
-module.exports = { createRateLimiter };
+module.exports = { createRateLimiter, waitMessage };

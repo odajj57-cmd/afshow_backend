@@ -22,15 +22,22 @@ const {
 const { idParam } = require('../validators/common');
 
 const router = express.Router();
-const applyLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 5, scope: 'provider-apply' });
+const applyIpLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 30, scope: 'provider-apply-ip' });
+const applyPhoneLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 30,
+  phoneMax: 10,
+  scope: 'provider-apply-phone',
+});
 
 router.post(
   '/apply',
-  applyLimiter,
+  applyIpLimiter,
   upload.fields([
     { name: 'documents', maxCount: config.uploadMaxFiles },
     { name: 'avatar', maxCount: 1 },
   ]),
+  applyPhoneLimiter,
   validate(applySchema),
   asyncHandler(controller.apply)
 );
